@@ -117,7 +117,8 @@ def inside_cell(word, cells):
 
 
 def extract_page(page, layout, split):
-    all_words = page.extract_words(use_text_flow=False, expand_ligatures=False, x_tolerance=1.7)
+    text_page = page.dedupe_chars(tolerance=0.3)
+    all_words = text_page.extract_words(use_text_flow=False, expand_ligatures=False, x_tolerance=1.7)
     tables, cells = [], []
     if all_words:
         for boxes, table in ruled_tables(page):

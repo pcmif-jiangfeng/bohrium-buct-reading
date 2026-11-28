@@ -140,9 +140,7 @@ def check(ledger, source_root=None):
     ids = set()
     signatures = set()
     checked_quotes = 0
-    assertions_needing_review = []
     for claim in ledger["assertions"]:
-        prior_issues = len(issues)
         claim_id = text(claim["id"])
         if claim_id in ids:
             raise ValueError(f"duplicate assertion ID: {claim_id}")
@@ -157,6 +155,7 @@ def check(ledger, source_root=None):
         signatures.add(signature)
         if not references:
             issues.append({"id": claim_id, "kind": "missing_evidence"})
+        verified = []
         for item in references:
             source_id = text(item["source_id"])
             locator = text(item["locator"])
@@ -168,12 +167,17 @@ def check(ledger, source_root=None):
                 issues.append({"id": claim_id, "kind": "quote_mismatch", "source_id": source_id, "locator": locator})
             else:
                 checked_quotes += 1
-        if len(issues) > prior_issues:
-            assertions_needing_review.append(claim_id)
+                verified.append(quote)
+        if source_root is not None and "required_quotes" in claim:
+            required = claim["required_quotes"]
+            if not isinstance(required, list) or any(not isinstance(item, str) or not item.strip() for item in required):
+                raise ValueError("required_quotes must be a list of nonempty strings")
+            for excerpt in required:
+                if not any(contains_quote(quote, text(excerpt)) for quote in verified):
+                    issues.append({"id": claim_id, "kind": "required_quote_missing", "quote": excerpt})
     result = {"assertions": len(ids), "checked_quotes": checked_quotes, "issues": issues}
     if source_root is not None:
         result["source_files"] = source_files
-        result["assertions_needing_review"] = assertions_needing_review
     return result
 
 

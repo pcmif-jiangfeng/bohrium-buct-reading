@@ -39,4 +39,4 @@ For two illustrative experiments pointing to a shared polymer via `studies_mater
 
 Queries may filter by conditions as well as the source and directed relation. Use the exact condition label from the edge. Records without a matching condition are omitted from that query. Follow the returned evidence to verify comparability across studies.
 
-For a single-edge comparison, set group_by_source to true on the query. Read edge_ids_by_source alongside the matched edges and their quotations. An empty list reports lack of matching evidence in the current graph for that paper.
+To compare a subset of papers, give the source_id filter a list of the desired paper IDs. The query retrieves matching edges from any listed source while retaining their separate provenance. A single source ID continues to work.

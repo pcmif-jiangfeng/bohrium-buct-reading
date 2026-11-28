@@ -58,13 +58,22 @@ def verify_evidence(owner, sources):
 def query_filters(owner, filters):
     if not isinstance(filters, dict) or not filters or set(filters) - QUERY_FIELDS:
         raise ValueError(f"{owner}: supply recognized, nonempty filters")
-    return {field: text(value) for field, value in filters.items()}
+    normalized = {}
+    for field, value in filters.items():
+        if field == "source_id" and isinstance(value, list):
+            if not value:
+                raise ValueError(f"{owner}: source_id needs at least one source")
+            normalized[field] = list(dict.fromkeys(text(source) for source in value))
+        else:
+            normalized[field] = text(value)
+    return normalized
 
 
 def edge_matches(edge, filters):
     for field, value in filters.items():
         actual = edge.get(field)
-        if not isinstance(actual, str) or not actual.strip() or text(actual) != value:
+        allowed = value if isinstance(value, list) else [value]
+        if not isinstance(actual, str) or not actual.strip() or text(actual) not in allowed:
             return False
     return True
 
@@ -148,15 +157,10 @@ def run(graph):
         filters = query_filters(query_id, query["filters"])
         matches = [edge for edge in edges.values() if edge_matches(edge, filters)]
         matched_nodes = dict.fromkeys(text(edge[field]) for edge in matches for field in ("subject", "object"))
-        result = {
+        results.append({
             "id": query_id, "filters": filters, "status": "matched" if matches else "no_match",
             "edges": matches, "nodes": [nodes[node_id] for node_id in matched_nodes],
-        }
-        if query.get("group_by_source") is True:
-            result["edge_ids_by_source"] = {source_id: [] for source_id in sources}
-            for edge in matches:
-                result["edge_ids_by_source"][text(edge["source_id"])].append(text(edge["id"]))
-        results.append(result)
+        })
     coverage = {}
     for source_id in sources:
         coverage[source_id] = {

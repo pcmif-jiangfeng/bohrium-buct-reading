@@ -8,7 +8,7 @@ import re
 import unicodedata
 
 
-NUMBERS = re.compile(r"(?:(?:<=|>=|\+/-|[<>≤≥±])\s*)?[+−-]?[0-9]+(?:[.,][0-9]+)*(?:[eE][+−-]?[0-9]+)?(?:\s*[%‰])?")
+NUMBERS = re.compile(r"(?:(?:<=|>=|[<>≤≥])\s*)?[+−-]?[0-9]+(?:[.,][0-9]+)*(?:[eE][+−-]?[0-9]+)?(?:\s*[%‰])?")
 
 
 def normalized(text):
@@ -18,8 +18,7 @@ def normalized(text):
 
 
 def numbers(text):
-    return Counter(token.replace("≤", "<=").replace("≥", ">=").replace("±", "+/-")
-                   .replace("−", "-").replace(" ", "").lower() for token in NUMBERS.findall(text))
+    return Counter(token.replace("≤", "<=").replace("≥", ">=").replace("−", "-").replace(" ", "").lower() for token in NUMBERS.findall(text))
 
 
 def ordered_ids(rows):
@@ -36,6 +35,12 @@ def check(ledger):
     if source_ids != ordered_ids(target):
         return {"checked": 0, "issues": [{"kind": "passage_order_or_coverage"}]}
     glossary = [(normalized(term["source"]), normalized(term["target"])) for term in ledger.get("glossary", [])]
+    by_source = {source.casefold(): (source, target) for source, target in glossary}
+    if len(by_source) != len(glossary):
+        raise ValueError("glossary source terms must be unique")
+    terms = sorted(by_source, key=len, reverse=True)
+    term_pattern = re.compile(r"(?<![A-Za-z0-9])(?:" + "|".join(map(re.escape, terms))
+                              + r")(?![A-Za-z0-9])", re.IGNORECASE) if terms else None
     issues = []
     for passage_id, original, translated in zip(source_ids, source, target):
         text = normalized(original["source"])
@@ -47,9 +52,12 @@ def check(ledger):
         for token in map(normalized, original.get("protected", [])):
             if not text.count(token) or text.count(token) != translation.count(token):
                 issues.append({"id": passage_id, "kind": "protected_token", "text": token})
-        for term_source, term_target in glossary:
-            pattern = rf"(?<![A-Za-z0-9]){re.escape(term_source)}(?![A-Za-z0-9])"
-            if len(re.findall(pattern, text, re.IGNORECASE)) > translation.count(term_target):
+        occurrences = Counter(match[0].casefold() for match in term_pattern.finditer(text)) if term_pattern else {}
+        for source_key, count in occurrences.items():
+            if source_key not in by_source:
+                continue
+            term_source, term_target = by_source[source_key]
+            if count > translation.count(term_target):
                 issues.append({"id": passage_id, "kind": "glossary_drift", "text": term_source})
     return {"checked": len(source), "issues": issues}
 

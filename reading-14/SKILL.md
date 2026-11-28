@@ -32,4 +32,4 @@ For source `paper-a`, locator `P9`, and the line “At 20 °C, membrane B retain
 
 If a table result is qualified by a linked JATS footnote, cite the value and the footnote as separate evidence entries. A jats_id selector can resolve an original fn ID and its paragraph text. Follow the actual callout to establish that the qualification belongs to that row.
 
-When checking against original files, use `assertions_needing_review` to find duplicate claims and claims with missing or mismatched evidence. Review the individual issues and cite the original passage again before marking the affected assertion verified.
+For assertions checked against original files, optionally set required_quotes to a list of short literal excerpts that must occur in verified quotations. Include a condition, a table label, or a qualification when it is essential. A missing excerpt stays in the issues list.

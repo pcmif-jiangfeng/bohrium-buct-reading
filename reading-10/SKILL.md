@@ -45,3 +45,5 @@ Verify the full printed value: a quote beginning “5 mg” does not establish t
 For JATS XML, inspect indexed footnotes when a table value, cohort, or method depends on an exception. Cite both the main passage and the footnote. Use the original footnote ID when available and check its callout before attributing it to a specific row.
 
 Preserve comparison operators with numerical claims. For example, a quote reporting p < 0.05 cannot support a note reporting p > 0.05. Equivalent symbolic spellings such as ≤ and <= are accepted. Confirm qualitative phrasing and units against the full passage.
+
+In the JATS index, use the row-level anchor for a result reported in a table. Each row anchor includes the original table locator and its one-based row position. Cite the header row or footnote separately when they determine the unit or scope.

@@ -58,6 +58,7 @@ def jats_blocks(path):
     if len(articles) != 1:
         raise ValueError("expected one JATS article per XML source")
     article = articles[0]
+    table_rows = []
 
     def visit(node, sections, locator):
         if node.tag == "sec":
@@ -86,6 +87,11 @@ def jats_blocks(path):
                 original_id = node.get("id")
                 source_locator = f"JATS id={original_id} ({locator})" if original_id else f"JATS {locator}"
                 yield {"section": sections, "locator": source_locator, "text": rendered}
+                if node.tag == "table":
+                    for index, row in enumerate(rendered.splitlines(), start=1):
+                        if row.strip(" |"):
+                            table_rows.append({"section": sections, "locator": f"{source_locator}, row {index}",
+                                               "text": row})
             for ordinal, child in enumerate(node, start=1):
                 if child.tag in EMBEDDED_JATS_BLOCKS:
                     yield from visit(child, sections, f"{locator}/{child.tag}[child {ordinal}]")
@@ -108,6 +114,7 @@ def jats_blocks(path):
             anchor = footnote.get("id")
             locator = f"JATS footnote {ordinal}" + (f" id={anchor}" if anchor else "")
             yield {"section": ["Footnotes"], "locator": locator, "text": content}
+    yield from table_rows
 
 
 def pdf_blocks(path):
