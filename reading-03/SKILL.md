@@ -38,3 +38,5 @@ Input passage `P4` reads “At 25 °C, the concentration did not exceed 2 mM [3]
 When checking thresholds, keep the operator attached to its value. The checker flags a reversed or dropped symbolic inequality and accepts equivalent ASCII and Unicode forms. Review a comparator translated into words in context.
 
 In the bilingual export, use each passage status to separate ready pairs from missing or unresolved translations. The per-passage issues identify the checks that require review. If document order or coverage fails globally, confirm source order before treating the pairs as complete.
+
+The editable export still checks every pair with a matching source ID if another translation is missing or out of order. Keep the overall status partial, repair the missing or misplaced passage, and use the remaining pair-level issues to guide corrections.
