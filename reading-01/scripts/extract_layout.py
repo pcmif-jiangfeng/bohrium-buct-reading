@@ -217,10 +217,12 @@ def main():
     parser.add_argument("--layout", choices=("auto", "single", "two"), default="auto")
     parser.add_argument("--split", type=float, default=0.5)
     parser.add_argument("--physical-page", type=int, action="append", help="select a physical page; repeat to select more")
+    parser.add_argument("--single-column-page", type=int, action="append", help="override one physical page; repeat as needed")
     args = parser.parse_args()
     if not 0.2 < args.split < 0.8 or args.pdf.resolve() == args.out.resolve():
         parser.error("split must be between 0.2 and 0.8 and output must differ from source")
-    if args.physical_page and min(args.physical_page) < 1:
+    single_pages = set(args.single_column_page or [])
+    if min([1, *(args.physical_page or []), *single_pages]) < 1:
         parser.error("physical pages are one-based")
 
     try:
@@ -228,6 +230,10 @@ def main():
     except ImportError:
         try:
             result = recover_page_text(args.pdf, args.physical_page)
+            if not single_pages.issubset(page["physical_page"] for page in result["pages"]):
+                raise ValueError("single-column override is outside the selected pages")
+            if single_pages:
+                result["warnings"] = ["Page layout overrides were unavailable in text-only recovery."]
         except (ImportError, ValueError, OSError) as error:
             print(f"extract_layout: page-text recovery unavailable: {error}", file=sys.stderr)
             return 2
@@ -243,10 +249,13 @@ def main():
             selected = sorted(set(args.physical_page)) if args.physical_page else range(1, len(pdf.pages) + 1)
             if args.physical_page and max(selected) > len(pdf.pages):
                 raise ValueError("requested page is outside the PDF")
+            if single_pages and not single_pages.issubset(selected):
+                raise ValueError("single-column override is outside the selected pages")
             for number in selected:
                 page = pdf.pages[number - 1]
                 try:
-                    pages.append(extract_page(page, args.layout, args.split))
+                    layout = "single" if number in single_pages else args.layout
+                    pages.append(extract_page(page, layout, args.split))
                 except page_errors as error:
                     pages.append({"physical_page": page.page_number, "lines": [], "tables": [],
                                   "extraction_failed": True, "warnings": [str(error)]})

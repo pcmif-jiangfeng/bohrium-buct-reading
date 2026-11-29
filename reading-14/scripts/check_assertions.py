@@ -116,7 +116,10 @@ def file_passages(root, source, issues):
 
 
 def check(ledger, source_root=None, include_evidence=False):
+    if include_evidence and source_root is None:
+        raise ValueError("--include-evidence requires --source-root")
     sources = {}
+    source_locations = {}
     issues, source_files = [], []
     if source_root is not None:
         source_root = source_root.resolve(strict=True)
@@ -133,6 +136,8 @@ def check(ledger, source_root=None, include_evidence=False):
         try:
             sources[source_id], record = file_passages(source_root, source, issues)
             source_files.append(record)
+            if include_evidence:
+                source_locations[source_id] = (record["path"], {text(k): v for k, v in source["passages"].items()})
         except (OSError, ValueError, RuntimeError, KeyError, ET.ParseError) as error:
             sources[source_id] = {}
             reason = error.strerror if isinstance(error, OSError) else str(error)
@@ -173,7 +178,9 @@ def check(ledger, source_root=None, include_evidence=False):
                 checked_quotes += 1
                 verified.append(quote)
                 if include_evidence:
-                    verified_evidence.append({"id": claim_id, "source_id": source_id, "locator": locator, "quote": quote})
+                    path, selectors = source_locations[source_id]
+                    verified_evidence.append({"id": claim_id, "source_id": source_id, "locator": locator,
+                                              "path": path, "selector": selectors[locator], "quote": quote})
         if source_root is not None and "required_quotes" in claim:
             required = claim["required_quotes"]
             if not isinstance(required, list) or any(not isinstance(item, str) or not item.strip() for item in required):
@@ -196,8 +203,6 @@ def main():
     parser.add_argument("--include-evidence", action="store_true", help="include verified quotations in the audit")
     args = parser.parse_args()
     try:
-        if args.include_evidence and args.source_root is None:
-            raise ValueError("--include-evidence requires --source-root")
         result = check(json.loads(args.ledger.read_text(encoding="utf-8-sig")), args.source_root, args.include_evidence)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         parser.error(str(error))

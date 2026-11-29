@@ -138,6 +138,7 @@ def pdf_blocks(path):
             blank_pages.append(page_number)
         for block in blocks:
             block["locator"] = f"physical PDF page {page_number}, extracted {block['locator']}"
+            block["physical_page"] = page_number
             passages.append(block)
     warnings = []
     if blank_pages:
@@ -189,7 +190,12 @@ def check_evidence(entries, indexes, include_review=False):
             key = (source_id, item["id"])
             if key in passages:
                 raise ValueError(f"duplicate anchor: {source_id}/{item['id']}")
-            passages[key] = (normalized(item["text"]), item.get("locator"), index.get("filename"))
+            locator = item.get("locator")
+            physical_page = item.get("physical_page")
+            legacy_page = re.match(r"^physical PDF page ([1-9][0-9]*),", locator or "")
+            if physical_page is None and legacy_page:
+                physical_page = int(legacy_page[1])
+            passages[key] = (normalized(item["text"]), locator, index.get("filename"), physical_page)
 
     failures = []
     seen_ids = set()
@@ -214,14 +220,20 @@ def check_evidence(entries, indexes, include_review=False):
             quote = normalized(citation["quote"])
             if key not in passages:
                 failures.append(f"{note_id}: unknown anchor {key[0]}/{key[1]}")
+            elif "physical_page" in citation and (
+                type(citation["physical_page"]) is not int or citation["physical_page"] != passages[key][3]
+            ):
+                failures.append(f"{note_id}: physical page differs at {key[0]}/{key[1]}")
             elif not quote or not matches_quote(quote, passages[key][0]):
                 failures.append(f"{note_id}: quote does not match {key[0]}/{key[1]}")
             else:
                 valid_citations += 1
                 quoted_numbers.update(number_tokens(quote))
-                _, locator, file = passages[key]
-                verified_evidence.append({"source_id": key[0], "anchor_id": key[1], "locator": locator,
-                                          "filename": file, "quote": quote})
+                _, locator, file, physical_page = passages[key]
+                resolved = {"source_id": key[0], "anchor_id": key[1], "locator": locator, "filename": file, "quote": quote}
+                if physical_page is not None:
+                    resolved["physical_page"] = physical_page
+                verified_evidence.append(resolved)
         unverified = number_tokens(claim) - quoted_numbers
         if unverified:
             failures.append(f"{note_id}: numbers absent from matching quotes: {', '.join(sorted(unverified))}")

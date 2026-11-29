@@ -64,11 +64,19 @@ def main():
         ledger = json.loads(args.ledger.read_text(encoding="utf-8-sig"))
         result = check(ledger)
         if args.aligned_out:
+            issues_by_id = {}
+            for issue in result["issues"]:
+                if "id" in issue:
+                    issues_by_id.setdefault(issue["id"], []).append(issue["kind"])
             targets = {normalized(row["id"]): row["target"] for row in ledger["translations"]}
             passages = []
             for row in ledger["segments"]:
                 identifier = normalized(row["id"])
-                passages.append({"id": identifier, "source": row["source"], "target": targets.pop(identifier, None)})
+                target = targets.pop(identifier, None)
+                reasons = issues_by_id.get(identifier, [])
+                status = "missing" if target is None else "needs_review" if reasons or not result["checked"] else "checked"
+                passages.append({"id": identifier, "source": row["source"], "target": target,
+                                 "status": status, "issues": reasons})
             export = {"status": "partial" if result["issues"] else "checked", "passages": passages,
                       "unmatched_translations": targets, "issues": result["issues"]}
             args.aligned_out.parent.mkdir(parents=True, exist_ok=True)
