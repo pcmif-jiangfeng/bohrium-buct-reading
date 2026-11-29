@@ -35,3 +35,5 @@ If a table result is qualified by a linked JATS footnote, cite the value and the
 For assertions checked against original files, optionally set required_quotes to a list of short literal excerpts that must occur in verified quotations. Include a condition, a table label, or a qualification when it is essential. A missing excerpt stays in the issues list.
 
 When the supplied manifest identifies a specific source version by SHA-256, put that checksum in the source record. The checker compares the original bytes before accepting citations from the file. A mismatch leaves that source and its claims open for verification.
+
+For a comparison item, required_source_ids can name the original sources that must each provide verified evidence. The strict checker identifies a missing source even when a quotation from a different source was verified.

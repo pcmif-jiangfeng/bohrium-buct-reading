@@ -58,22 +58,13 @@ def verify_evidence(owner, sources):
 def query_filters(owner, filters):
     if not isinstance(filters, dict) or not filters or set(filters) - QUERY_FIELDS:
         raise ValueError(f"{owner}: supply recognized, nonempty filters")
-    normalized = {}
-    for field, value in filters.items():
-        if field in {"predicate", "source_id"} and isinstance(value, list):
-            if not value:
-                raise ValueError(f"{owner}: {field} requires at least one value")
-            normalized[field] = list(dict.fromkeys(text(item) for item in value))
-        else:
-            normalized[field] = text(value)
-    return normalized
+    return {field: text(value) for field, value in filters.items()}
 
 
 def edge_matches(edge, filters):
     for field, value in filters.items():
         actual = edge.get(field)
-        allowed = value if isinstance(value, list) else [value]
-        if not isinstance(actual, str) or not actual.strip() or text(actual) not in allowed:
+        if not isinstance(actual, str) or not actual.strip() or text(actual) != value:
             return False
     return True
 
@@ -157,10 +148,20 @@ def run(graph):
         filters = query_filters(query_id, query["filters"])
         matches = [edge for edge in edges.values() if edge_matches(edge, filters)]
         matched_nodes = dict.fromkeys(text(edge[field]) for edge in matches for field in ("subject", "object"))
-        results.append({
+        result = {
             "id": query_id, "filters": filters, "status": "matched" if matches else "no_match",
             "edges": matches, "nodes": [nodes[node_id] for node_id in matched_nodes],
-        })
+        }
+        if "require_sources" in query:
+            required = query["require_sources"]
+            if not isinstance(required, list) or not required:
+                raise ValueError(f"{query_id}: require_sources must be a nonempty list")
+            required_ids = {text(value) for value in required}
+            if not required_ids.issubset(sources):
+                raise ValueError(f"{query_id}: require_sources contains unknown source IDs")
+            missing = sorted(required_ids - {text(edge["source_id"]) for edge in matches})
+            result["missing_required_sources"] = missing
+        results.append(result)
     coverage = {}
     for source_id in sources:
         coverage[source_id] = {

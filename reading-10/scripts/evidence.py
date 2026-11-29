@@ -119,26 +119,17 @@ def jats_blocks(path):
 
 def pdf_blocks(path):
     binary = shutil.which("pdftotext")
-    warnings = []
-    if binary:
-        completed = subprocess.run([binary, "-enc", "UTF-8", str(path.resolve()), "-"],
-                                   capture_output=True, check=True, timeout=120)
-        pages = completed.stdout.decode("utf-8").split("\f")
-        if len(pages) > 1 and pages[-1] == "":
-            pages.pop()
-        if completed.stderr.strip():
-            warnings.append("pdftotext emitted warnings. Verify affected material in the source PDF.")
-    else:
-        try:
-            from pypdf import PdfReader
-            from pypdf.errors import PdfReadError
-        except ImportError as error:
-            raise ValueError("PDF indexing requires pdftotext or pypdf. Render or OCR as needed.") from error
-        try:
-            pages = [page.extract_text() or "" for page in PdfReader(path).pages]
-        except PdfReadError as error:
-            raise ValueError(str(error)) from error
-        warnings.append("pypdf fallback. Verify reading order and technical symbols on the source page.")
+    if binary is None:
+        raise ValueError("pdftotext is unavailable. Render or OCR the PDF with the available tools.")
+    completed = subprocess.run(
+        [binary, "-enc", "UTF-8", str(path.resolve()), "-"],
+        capture_output=True,
+        check=True,
+        timeout=120,
+    )
+    pages = completed.stdout.decode("utf-8").split("\f")
+    if len(pages) > 1 and pages[-1] == "":
+        pages.pop()
     passages = []
     blank_pages = []
     for page_number, page in enumerate(pages, start=1):
@@ -147,9 +138,13 @@ def pdf_blocks(path):
             blank_pages.append(page_number)
         for block in blocks:
             block["locator"] = f"physical PDF page {page_number}, extracted {block['locator']}"
+            block["physical_page"] = page_number
             passages.append(block)
+    warnings = []
     if blank_pages:
         warnings.append(f"Pages without extractable text: {blank_pages}")
+    if completed.stderr.strip():
+        warnings.append("pdftotext emitted warnings. Verify affected material in the source PDF.")
     return passages, warnings
 
 
@@ -195,7 +190,7 @@ def check_evidence(entries, indexes):
             key = (source_id, item["id"])
             if key in passages:
                 raise ValueError(f"duplicate anchor: {source_id}/{item['id']}")
-            passages[key] = normalized(item["text"])
+            passages[key] = item
 
     failures = []
     seen_ids = set()
@@ -216,7 +211,11 @@ def check_evidence(entries, indexes):
             quote = normalized(citation["quote"])
             if key not in passages:
                 failures.append(f"{note_id}: unknown anchor {key[0]}/{key[1]}")
-            elif not quote or not matches_quote(quote, passages[key]):
+            elif "physical_page" in citation and (
+                type(citation["physical_page"]) is not int or citation["physical_page"] != passages[key].get("physical_page")
+            ):
+                failures.append(f"{note_id}: physical page differs at {key[0]}/{key[1]}")
+            elif not quote or not matches_quote(quote, normalized(passages[key]["text"])):
                 failures.append(f"{note_id}: quote does not match {key[0]}/{key[1]}")
             else:
                 valid_citations += 1

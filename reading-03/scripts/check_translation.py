@@ -9,7 +9,6 @@ import unicodedata
 
 
 NUMBERS = re.compile(r"(?:(?:<=|>=|[<>≤≥])\s*)?[+−-]?[0-9]+(?:[.,][0-9]+)*(?:[eE][+−-]?[0-9]+)?(?:\s*[%‰])?")
-SCIENTIFIC = re.compile(r"(?<![A-Za-z0-9_.])([+−-]?[0-9]+(?:\.[0-9]+)?)\s*×\s*10\s*\^\s*([+−-]?[0-9]+)")
 
 
 def normalized(text):
@@ -19,7 +18,6 @@ def normalized(text):
 
 
 def numbers(text):
-    text = SCIENTIFIC.sub(r"\1e\2", text)
     return Counter(token.replace("≤", "<=").replace("≥", ">=").replace("−", "-").replace(" ", "").lower() for token in NUMBERS.findall(text))
 
 
@@ -34,6 +32,12 @@ def check(ledger):
     source = ledger["segments"]
     target = ledger["translations"]
     source_ids = ordered_ids(source)
+    if "expected_segment_ids" in ledger:
+        expected = ledger["expected_segment_ids"]
+        if not isinstance(expected, list):
+            raise ValueError("expected_segment_ids must be a list in document order")
+        if source_ids != ordered_ids([{"id": value} for value in expected]):
+            return {"checked": 0, "issues": [{"kind": "source_passage_order_or_coverage"}]}
     if source_ids != ordered_ids(target):
         return {"checked": 0, "issues": [{"kind": "passage_order_or_coverage"}]}
     glossary = [(normalized(term["source"]), normalized(term["target"])) for term in ledger.get("glossary", [])]

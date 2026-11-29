@@ -121,7 +121,7 @@ def extract_page(page, layout, split):
     all_words = text_page.extract_words(use_text_flow=False, expand_ligatures=False, x_tolerance=1.7)
     tables, cells = [], []
     if all_words:
-        for boxes, table in ruled_tables(text_page):
+        for boxes, table in ruled_tables(page):
             tables.append({"id": f"p{page.page_number}-t{len(tables) + 1}", **table})
             cells.extend(boxes)
     words = [word for word in all_words if not inside_cell(word, cells)] if cells else all_words
@@ -188,14 +188,22 @@ def mark_recurring_margins(pages):
                 line["margin_candidate"] = side
 
 
-def recover_page_text(path):
+def selected_pages(pages, first, last):
+    count = len(pages)
+    if first > count or (last is not None and last > count):
+        raise ValueError(f"requested pages are outside the PDF ({count} pages)")
+    for number in range(first, (last or count) + 1):
+        yield number, pages[number - 1]
+
+
+def recover_page_text(path, first, last):
     from pypdf import PdfReader
     from pypdf.errors import PdfReadError
 
     try:
         reader = PdfReader(path)
         pages = []
-        for number, page in enumerate(reader.pages, start=1):
+        for number, page in selected_pages(reader.pages, first, last):
             raw = page.extract_text() or ""
             pages.append({"physical_page": number, "page_text": raw,
                           "warnings": ["Verify reading order and tables on the rendered page."
@@ -212,15 +220,19 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--layout", choices=("auto", "single", "two"), default="auto")
     parser.add_argument("--split", type=float, default=0.5)
+    parser.add_argument("--first-page", type=int, default=1, help="first physical PDF page (one-based)")
+    parser.add_argument("--last-page", type=int, help="last physical PDF page (inclusive)")
     args = parser.parse_args()
     if not 0.2 < args.split < 0.8 or args.pdf.resolve() == args.out.resolve():
         parser.error("split must be between 0.2 and 0.8 and output must differ from source")
+    if args.first_page < 1 or (args.last_page is not None and args.last_page < args.first_page):
+        parser.error("first and last pages must form a positive inclusive range")
 
     try:
         import pdfplumber
     except ImportError:
         try:
-            result = recover_page_text(args.pdf)
+            result = recover_page_text(args.pdf, args.first_page, args.last_page)
         except (ImportError, ValueError, OSError) as error:
             print(f"extract_layout: page-text recovery unavailable: {error}", file=sys.stderr)
             return 2
@@ -233,7 +245,7 @@ def main():
     try:
         with pdfplumber.open(args.pdf) as pdf:
             pages = []
-            for page in pdf.pages:
+            for _, page in selected_pages(pdf.pages, args.first_page, args.last_page):
                 try:
                     pages.append(extract_page(page, args.layout, args.split))
                 except page_errors as error:

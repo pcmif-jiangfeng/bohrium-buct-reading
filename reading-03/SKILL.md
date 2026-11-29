@@ -33,4 +33,4 @@ Input passage `P4` reads “At 25 °C, the concentration did not exceed 2 mM [3]
 
 When checking thresholds, keep the operator attached to its value. The checker flags a reversed or dropped symbolic inequality and accepts equivalent ASCII and Unicode forms. Review a comparator translated into words in context.
 
-Scientific notation written as 1.2 × 10^−3 and 1.2e-3 matches when the mantissa and exponent agree. Keep the full value with its unit and verify conversions and rounding separately.
+If the case provides a segment list or document inventory, record its IDs in expected_segment_ids in source order. The checker catches a segment missing from both the source and translation lists. Build the expected list from the actual document or supplied manifest before editing.

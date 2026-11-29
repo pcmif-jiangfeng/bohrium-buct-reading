@@ -39,4 +39,4 @@ When a single damaged page fails extraction, the report keeps the other pages an
 
 The selectable text extractor collapses coincident duplicates that have the same font and size. This helps with overprinted text layers. Verify suspicious symbols and repeated text against the page image.
 
-The same coincident-character deduplication applies inside ruled table cells as in body text. Compare repeated cells and their source coordinates against the page image before merging extracted results.
+For a case that requests a small page range, pass first-page and last-page as one-based physical page numbers, for example --first-page 4 --last-page 6. Both extraction paths retain the original numbering. An omitted last page means through the end of the file.

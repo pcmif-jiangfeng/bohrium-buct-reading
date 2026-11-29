@@ -39,4 +39,4 @@ For two illustrative experiments pointing to a shared polymer via `studies_mater
 
 Queries may filter by conditions as well as the source and directed relation. Use the exact condition label from the edge. Records without a matching condition are omitted from that query. Follow the returned evidence to verify comparability across studies.
 
-A query can filter a predicate or source_id against a list of exact alternatives. Use the list to compare selected relation names or papers while inspecting each matched edge and original quote. Empty lists are invalid.
+For a comparison that needs evidence from particular papers, set require_sources on the single-edge query. The result reports missing_required_sources alongside any matches. A nonempty list identifies papers for which the query still lacks an evidenced relation.

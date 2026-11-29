@@ -48,4 +48,4 @@ Preserve comparison operators with numerical claims. For example, a quote report
 
 In the JATS index, use the row-level anchor for a result reported in a table. Each row anchor includes the original table locator and its one-based row position. Cite the header row or footnote separately when they determine the unit or scope.
 
-When pdftotext is unavailable, a compatible pypdf installation can index selectable text under the original physical PDF page number. The index records this fallback and identifies pages needing visual or OCR review.
+PDF index entries record physical_page alongside the textual locator. When the task specifies a physical page, include it in the citation to check the selected anchor against that page, even if identical wording also occurs elsewhere.
