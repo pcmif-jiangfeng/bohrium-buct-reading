@@ -33,4 +33,4 @@ Input passage `P4` reads “At 25 °C, the concentration did not exceed 2 mM [3]
 
 When checking thresholds, keep the operator attached to its value. The checker flags a reversed or dropped symbolic inequality and accepts equivalent ASCII and Unicode forms. Review a comparator translated into words in context.
 
-When glossary entries overlap, the longest phrase takes precedence at that location. For example, check “activated carbon” against its own approved translation, then check “carbon” where it appears on its own. List each source term once.
+Scientific notation written as 1.2 × 10^−3 and 1.2e-3 matches when the mantissa and exponent agree. Keep the full value with its unit and verify conversions and rounding separately.

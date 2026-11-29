@@ -38,3 +38,5 @@ When pdfplumber is missing, the same command can use pypdf (tested with 6.x) to 
 When a single damaged page fails extraction, the report keeps the other pages and names the affected physical page. Use the failure record to select the page for rendering or OCR. Save verified text, tables and page evidence already available.
 
 The selectable text extractor collapses coincident duplicates that have the same font and size. This helps with overprinted text layers. Verify suspicious symbols and repeated text against the page image.
+
+The same coincident-character deduplication applies inside ruled table cells as in body text. Compare repeated cells and their source coordinates against the page image before merging extracted results.

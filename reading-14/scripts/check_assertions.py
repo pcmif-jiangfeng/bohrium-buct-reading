@@ -53,6 +53,9 @@ def file_passages(root, source, issues):
     if relative.is_absolute() or not path.is_relative_to(root):
         raise ValueError("source path escapes its root")
     data = path.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    if "sha256" in source and text(source["sha256"]).casefold() != digest:
+        raise ValueError("source SHA-256 does not match the expected version")
     anchors = source["passages"]
     if not isinstance(anchors, dict) or not anchors:
         raise ValueError("provide a nonempty map of source selectors")
@@ -109,7 +112,7 @@ def file_passages(root, source, issues):
             passages[locator] = text(passage)
         except ValueError as error:
             issues.append({"kind": "invalid_source_anchor", "source_id": source_id, "locator": locator, "reason": str(error)})
-    return passages, {"source_id": source_id, "path": relative.as_posix(), "sha256": hashlib.sha256(data).hexdigest()}
+    return passages, {"source_id": source_id, "path": relative.as_posix(), "sha256": digest}
 
 
 def check(ledger, source_root=None):

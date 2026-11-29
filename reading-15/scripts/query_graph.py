@@ -60,10 +60,10 @@ def query_filters(owner, filters):
         raise ValueError(f"{owner}: supply recognized, nonempty filters")
     normalized = {}
     for field, value in filters.items():
-        if field == "source_id" and isinstance(value, list):
+        if field in {"predicate", "source_id"} and isinstance(value, list):
             if not value:
-                raise ValueError(f"{owner}: source_id needs at least one source")
-            normalized[field] = list(dict.fromkeys(text(source) for source in value))
+                raise ValueError(f"{owner}: {field} requires at least one value")
+            normalized[field] = list(dict.fromkeys(text(item) for item in value))
         else:
             normalized[field] = text(value)
     return normalized

@@ -119,17 +119,26 @@ def jats_blocks(path):
 
 def pdf_blocks(path):
     binary = shutil.which("pdftotext")
-    if binary is None:
-        raise ValueError("pdftotext is unavailable. Render or OCR the PDF with the available tools.")
-    completed = subprocess.run(
-        [binary, "-enc", "UTF-8", str(path.resolve()), "-"],
-        capture_output=True,
-        check=True,
-        timeout=120,
-    )
-    pages = completed.stdout.decode("utf-8").split("\f")
-    if len(pages) > 1 and pages[-1] == "":
-        pages.pop()
+    warnings = []
+    if binary:
+        completed = subprocess.run([binary, "-enc", "UTF-8", str(path.resolve()), "-"],
+                                   capture_output=True, check=True, timeout=120)
+        pages = completed.stdout.decode("utf-8").split("\f")
+        if len(pages) > 1 and pages[-1] == "":
+            pages.pop()
+        if completed.stderr.strip():
+            warnings.append("pdftotext emitted warnings. Verify affected material in the source PDF.")
+    else:
+        try:
+            from pypdf import PdfReader
+            from pypdf.errors import PdfReadError
+        except ImportError as error:
+            raise ValueError("PDF indexing requires pdftotext or pypdf. Render or OCR as needed.") from error
+        try:
+            pages = [page.extract_text() or "" for page in PdfReader(path).pages]
+        except PdfReadError as error:
+            raise ValueError(str(error)) from error
+        warnings.append("pypdf fallback. Verify reading order and technical symbols on the source page.")
     passages = []
     blank_pages = []
     for page_number, page in enumerate(pages, start=1):
@@ -139,11 +148,8 @@ def pdf_blocks(path):
         for block in blocks:
             block["locator"] = f"physical PDF page {page_number}, extracted {block['locator']}"
             passages.append(block)
-    warnings = []
     if blank_pages:
         warnings.append(f"Pages without extractable text: {blank_pages}")
-    if completed.stderr.strip():
-        warnings.append("pdftotext emitted warnings. Verify affected material in the source PDF.")
     return passages, warnings
 
 

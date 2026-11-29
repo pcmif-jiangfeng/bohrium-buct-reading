@@ -121,7 +121,7 @@ def extract_page(page, layout, split):
     all_words = text_page.extract_words(use_text_flow=False, expand_ligatures=False, x_tolerance=1.7)
     tables, cells = [], []
     if all_words:
-        for boxes, table in ruled_tables(page):
+        for boxes, table in ruled_tables(text_page):
             tables.append({"id": f"p{page.page_number}-t{len(tables) + 1}", **table})
             cells.extend(boxes)
     words = [word for word in all_words if not inside_cell(word, cells)] if cells else all_words
