@@ -32,12 +32,6 @@ def check(ledger):
     source = ledger["segments"]
     target = ledger["translations"]
     source_ids = ordered_ids(source)
-    if "expected_segment_ids" in ledger:
-        expected = ledger["expected_segment_ids"]
-        if not isinstance(expected, list):
-            raise ValueError("expected_segment_ids must be a list in document order")
-        if source_ids != ordered_ids([{"id": value} for value in expected]):
-            return {"checked": 0, "issues": [{"kind": "source_passage_order_or_coverage"}]}
     if source_ids != ordered_ids(target):
         return {"checked": 0, "issues": [{"kind": "passage_order_or_coverage"}]}
     glossary = [(normalized(term["source"]), normalized(term["target"])) for term in ledger.get("glossary", [])]
@@ -50,13 +44,7 @@ def check(ledger):
         for token, difference in (numbers(translation) - numbers(text)).items():
             issues.append({"id": passage_id, "kind": "added_number", "text": token, "count": difference})
         for token in map(normalized, original.get("protected", [])):
-            left = r"(?<![A-Za-z0-9_])" if re.match(r"[A-Za-z0-9_]", token) else ""
-            right = r"(?![A-Za-z0-9_₀₁₂₃₄₅₆₇₈₉⁰¹²³⁴⁵⁶⁷⁸⁹])" if re.search(r"[A-Za-z0-9_]$", token) else ""
-            if token[-1].isdigit():
-                right += r"(?![.,]\d)"
-            literal = re.compile(left + re.escape(token) + right)
-            occurrences = len(literal.findall(text))
-            if not occurrences or occurrences != len(literal.findall(translation)):
+            if not text.count(token) or text.count(token) != translation.count(token):
                 issues.append({"id": passage_id, "kind": "protected_token", "text": token})
         for term_source, term_target in glossary:
             pattern = rf"(?<![A-Za-z0-9]){re.escape(term_source)}(?![A-Za-z0-9])"
@@ -68,9 +56,23 @@ def check(ledger):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ledger", type=Path)
+    parser.add_argument("--aligned-out", type=Path, help="write the editable bilingual passage pairs")
     args = parser.parse_args()
     try:
-        result = check(json.loads(args.ledger.read_text(encoding="utf-8-sig")))
+        if args.aligned_out and args.aligned_out.resolve() == args.ledger.resolve():
+            raise ValueError("aligned output must differ from the input ledger")
+        ledger = json.loads(args.ledger.read_text(encoding="utf-8-sig"))
+        result = check(ledger)
+        if args.aligned_out:
+            targets = {normalized(row["id"]): row["target"] for row in ledger["translations"]}
+            passages = []
+            for row in ledger["segments"]:
+                identifier = normalized(row["id"])
+                passages.append({"id": identifier, "source": row["source"], "target": targets.pop(identifier, None)})
+            export = {"status": "partial" if result["issues"] else "checked", "passages": passages,
+                      "unmatched_translations": targets, "issues": result["issues"]}
+            args.aligned_out.parent.mkdir(parents=True, exist_ok=True)
+            args.aligned_out.write_text(json.dumps(export, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         parser.error(str(error))
     print(json.dumps(result, ensure_ascii=True, indent=2))

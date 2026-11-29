@@ -5,6 +5,10 @@ description: Parse scientific PDFs into source-anchored text and ruled table cel
 
 # Auditable scientific PDF parsing
 
+## Deliver the requested pages and structure
+
+Start with the actual PDF and output scope. If a specific set of physical pages is requested, repeat `--physical-page` for those pages. Keep their original one-based page IDs. Margin recurrence is inferred from the pages examined in the same run. Confirm representative reading order, captions and table cell coordinates on the rendered page, then hand off the extracted text, tables and unresolved portions under the case contract.
+
 ## Establish the source and output
 
 In Harbor read `/input/case.json`, `task.md`, and the actual PDF named by the case. List each required field or deliverable with its page scope. Check `environment/resources.yaml` if present for extraction, rendering, and OCR tools. Use physical, one-based page numbers for evidence and keep printed page labels separately when requested.
@@ -38,5 +42,3 @@ When pdfplumber is missing, the same command can use pypdf (tested with 6.x) to 
 When a single damaged page fails extraction, the report keeps the other pages and names the affected physical page. Use the failure record to select the page for rendering or OCR. Save verified text, tables and page evidence already available.
 
 The selectable text extractor collapses coincident duplicates that have the same font and size. This helps with overprinted text layers. Verify suspicious symbols and repeated text against the page image.
-
-The extractor flags standalone numbers in recurring margin positions when their offset from the physical page number is consistent across at least three pages. The candidate and its coordinates remain in the output. Confirm printed numbering and any genuine marginal data against the page image.

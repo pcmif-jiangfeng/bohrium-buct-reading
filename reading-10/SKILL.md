@@ -5,6 +5,10 @@ description: Produce section-aligned notes or a structured paper card from suppl
 
 # Evidence-linked paper notes
 
+## Turn verified claims into complete notes
+
+Start with the requested section sequence and include the research question, data, method, findings, conclusions and limitations whenever the case asks for them. Use --review-out for a claim-level audit with source locators and preserved valid quotations. Reuse checked entries to complete the notes while repairing unresolved ones. Inspect each key quote for claim meaning, conditions and units, then reopen the actual final artifact.
+
 ## Read the case contract
 
 In Harbor, read `/input/case.json` and the supplied `task.md` first. Inspect the actual materials, `case_id`, requested scope, and `output_contract`. The case contract defines the final JSON keys, value types, and any requested artifacts. Use `/app/work` for intermediate files and save the completed `result.json` and requested deliverables under `/app/output`. In a standalone run, use the supplied paper and requested output path. The fallback fields below apply when the caller supplies no schema.
@@ -47,5 +51,3 @@ For JATS XML, inspect indexed footnotes when a table value, cohort, or method de
 Preserve comparison operators with numerical claims. For example, a quote reporting p < 0.05 cannot support a note reporting p > 0.05. Equivalent symbolic spellings such as ≤ and <= are accepted. Confirm qualitative phrasing and units against the full passage.
 
 In the JATS index, use the row-level anchor for a result reported in a table. Each row anchor includes the original table locator and its one-based row position. Cite the header row or footnote separately when they determine the unit or scope.
-
-For common printed units, verification checks each numerical value and unit together. A quotation reporting 5 mg cannot establish 5 g or 5 mg/mL. Check equivalent conversions and compound units against the paper before expressing a transformed measurement.

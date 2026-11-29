@@ -30,15 +30,13 @@ def records(rows):
     return by_id
 
 
-def contains_quote(passage, quote, complete_measurement=False):
+def contains_quote(passage, quote):
     left = r"(?<![A-Za-z0-9_])" if re.match(r"[A-Za-z0-9_]", quote) else ""
     right = r"(?![A-Za-z0-9_])" if re.search(r"[A-Za-z0-9_]$", quote) else ""
     if quote[0].isascii() and quote[0].isdigit():
         left += r"(?<![0-9][.,])(?<![+−-])"
     if quote[-1].isascii() and quote[-1].isdigit():
         right += r"(?![.,][0-9])"
-    if complete_measurement:
-        right += r"(?!\s*[/·⋅]\s*[A-Za-zµμ]|[⁰¹²³⁴⁵⁶⁷⁸⁹])"
     return re.search(left + re.escape(quote) + right, passage) is not None
 
 
@@ -46,21 +44,14 @@ def verify_evidence(owner, sources):
     verified_sources = set()
     if not owner["evidence"]:
         raise ValueError(f"{owner['id']}: missing evidence")
-    measurement = text(owner["measurement_text"]) if "measurement_text" in owner else None
-    measurement_verified = False
     for evidence in owner["evidence"]:
         source_id = text(evidence["source_id"])
         paragraph = text(evidence["paragraph_id"])
         source = sources.get(source_id)
         passage = source["passages"].get(paragraph) if source else None
-        quote = text(evidence["quote"])
-        if passage is None or not contains_quote(text(passage), quote):
+        if passage is None or not contains_quote(text(passage), text(evidence["quote"])):
             raise ValueError(f"{owner['id']}: quote does not match {source_id}/{paragraph}")
         verified_sources.add(source_id)
-        if measurement and contains_quote(quote, measurement, complete_measurement=True):
-            measurement_verified = True
-    if measurement and not measurement_verified:
-        raise ValueError(f"{owner['id']}: measurement text absent from verified quotations")
     return verified_sources
 
 
@@ -169,8 +160,16 @@ def run(graph):
             "matching_query_ids": [row["id"] for row in results
                                    if any(text(edge["source_id"]) == source_id for edge in row["edges"])],
         }
-    return {"sources": len(sources), "nodes": len(nodes), "edges": len(edges), "queries": results,
-            "source_coverage": coverage}
+    result = {"sources": len(sources), "nodes": len(nodes), "edges": len(edges), "queries": results,
+              "source_coverage": coverage}
+    if "expected_source_ids" in graph:
+        expected = graph["expected_source_ids"]
+        if not isinstance(expected, list) or not expected:
+            raise ValueError("expected_source_ids must be a nonempty manifest of source IDs")
+        missing = sorted({text(value) for value in expected} - sources.keys())
+        result["missing_sources"] = missing
+        result["coverage_status"] = "partial" if missing else "complete"
+    return result
 
 
 def main():

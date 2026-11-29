@@ -5,6 +5,10 @@ description: Translate supplied scientific literature as aligned source and targ
 
 # Aligned scientific translation
 
+## Produce the bilingual result
+
+Inventory the requested passage IDs directly from the source before translation. Align each complete original passage with its translation and keep the original labels. Use --aligned-out to write editable pairs with audit issues and unmatched passages. Reopen that output and spot-check a heading, a technical statement and a caption or formula when present. Copy the reviewed pairs into the case output contract.
+
 ## Read the case and map the text
 
 Read `/input/case.json` and the supplied `task.md` before opening the actual source files. Identify the target language, requested span, terminology requirements, and the original `output_contract`. Work in `/app/work`. Write `/app/output/result.json` with the actual `case_id` and every contract field. Put requested bilingual or editable artifacts beside it, with real previews where required.
@@ -32,7 +36,3 @@ An unavailable check is a gap, never a pass. Use `python` on Windows if that is 
 Input passage `P4` reads “At 25 °C, the concentration did not exceed 2 mM [3].” A target field can read “在 25 °C 下，浓度未超过 2 mM [3]。” Use protected strings `°C`, `mM` and `[3]`, and keep the same passage ID so the range, negation and reference can be reviewed.
 
 When checking thresholds, keep the operator attached to its value. The checker flags a reversed or dropped symbolic inequality and accepts equivalent ASCII and Unicode forms. Review a comparator translated into words in context.
-
-If the case provides a segment list or document inventory, record its IDs in expected_segment_ids in source order. The checker catches a segment missing from both the source and translation lists. Build the expected list from the actual document or supplied manifest before editing.
-
-Protect exact experimental symbols and identifiers when translating. An approved literal such as CO must occur as its own token, so CO2 does not satisfy that protection. Check nearby chemical notation and any intentional expansion in the target language.

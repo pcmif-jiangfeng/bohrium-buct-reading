@@ -74,8 +74,8 @@ def file_passages(root, source, issues):
         try:
             if isinstance(selector, dict) and set(selector) == {"jats_id"}:
                 node = nodes.get(text(selector["jats_id"]))
-                if node is None or node.tag.rsplit("}", 1)[-1] not in {"p", "td", "th", "caption", "fn", "title", "label"}:
-                    raise ValueError("JATS ID must name one paragraph, cell, caption, footnote, title, or label")
+                if node is None or node.tag.rsplit("}", 1)[-1] not in {"p", "td", "th", "caption", "fn"}:
+                    raise ValueError("JATS ID must name one unambiguous paragraph, cell, caption, or footnote")
                 if node.tag.rsplit("}", 1)[-1] == "fn" and node.findall("./{*}p"):
                     passage = " ".join("".join(p.itertext()) for p in node.findall("./{*}p"))
                 else:
@@ -115,7 +115,7 @@ def file_passages(root, source, issues):
     return passages, {"source_id": source_id, "path": relative.as_posix(), "sha256": digest}
 
 
-def check(ledger, source_root=None):
+def check(ledger, source_root=None, include_evidence=False):
     sources = {}
     issues, source_files = [], []
     if source_root is not None:
@@ -143,6 +143,7 @@ def check(ledger, source_root=None):
     ids = set()
     signatures = set()
     checked_quotes = 0
+    verified_evidence = []
     for claim in ledger["assertions"]:
         claim_id = text(claim["id"])
         if claim_id in ids:
@@ -171,6 +172,8 @@ def check(ledger, source_root=None):
             else:
                 checked_quotes += 1
                 verified.append(quote)
+                if include_evidence:
+                    verified_evidence.append({"id": claim_id, "source_id": source_id, "locator": locator, "quote": quote})
         if source_root is not None and "required_quotes" in claim:
             required = claim["required_quotes"]
             if not isinstance(required, list) or any(not isinstance(item, str) or not item.strip() for item in required):
@@ -181,6 +184,8 @@ def check(ledger, source_root=None):
     result = {"assertions": len(ids), "checked_quotes": checked_quotes, "issues": issues}
     if source_root is not None:
         result["source_files"] = source_files
+    if include_evidence:
+        result["verified_evidence"] = verified_evidence
     return result
 
 
@@ -188,9 +193,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ledger", type=Path)
     parser.add_argument("--source-root", type=Path, help="verify selectors against files under this directory")
+    parser.add_argument("--include-evidence", action="store_true", help="include verified quotations in the audit")
     args = parser.parse_args()
     try:
-        result = check(json.loads(args.ledger.read_text(encoding="utf-8-sig")), args.source_root)
+        if args.include_evidence and args.source_root is None:
+            raise ValueError("--include-evidence requires --source-root")
+        result = check(json.loads(args.ledger.read_text(encoding="utf-8-sig")), args.source_root, args.include_evidence)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         parser.error(str(error))
     print(json.dumps(result, ensure_ascii=True, indent=2))
