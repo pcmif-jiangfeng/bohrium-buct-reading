@@ -39,4 +39,4 @@ When a single damaged page fails extraction, the report keeps the other pages an
 
 The selectable text extractor collapses coincident duplicates that have the same font and size. This helps with overprinted text layers. Verify suspicious symbols and repeated text against the page image.
 
-For a case that requests a small page range, pass first-page and last-page as one-based physical page numbers, for example --first-page 4 --last-page 6. Both extraction paths retain the original numbering. An omitted last page means through the end of the file.
+The extractor flags standalone numbers in recurring margin positions when their offset from the physical page number is consistent across at least three pages. The candidate and its coordinates remain in the output. Confirm printed numbering and any genuine marginal data against the page image.

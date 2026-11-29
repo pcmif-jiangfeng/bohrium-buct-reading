@@ -48,4 +48,4 @@ Preserve comparison operators with numerical claims. For example, a quote report
 
 In the JATS index, use the row-level anchor for a result reported in a table. Each row anchor includes the original table locator and its one-based row position. Cite the header row or footnote separately when they determine the unit or scope.
 
-PDF index entries record physical_page alongside the textual locator. When the task specifies a physical page, include it in the citation to check the selected anchor against that page, even if identical wording also occurs elsewhere.
+For common printed units, verification checks each numerical value and unit together. A quotation reporting 5 mg cannot establish 5 g or 5 mg/mL. Check equivalent conversions and compound units against the paper before expressing a transformed measurement.

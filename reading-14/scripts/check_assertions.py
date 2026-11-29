@@ -74,8 +74,8 @@ def file_passages(root, source, issues):
         try:
             if isinstance(selector, dict) and set(selector) == {"jats_id"}:
                 node = nodes.get(text(selector["jats_id"]))
-                if node is None or node.tag.rsplit("}", 1)[-1] not in {"p", "td", "th", "caption", "fn"}:
-                    raise ValueError("JATS ID must name one unambiguous paragraph, cell, caption, or footnote")
+                if node is None or node.tag.rsplit("}", 1)[-1] not in {"p", "td", "th", "caption", "fn", "title", "label"}:
+                    raise ValueError("JATS ID must name one paragraph, cell, caption, footnote, title, or label")
                 if node.tag.rsplit("}", 1)[-1] == "fn" and node.findall("./{*}p"):
                     passage = " ".join("".join(p.itertext()) for p in node.findall("./{*}p"))
                 else:
@@ -159,7 +159,6 @@ def check(ledger, source_root=None):
         if not references:
             issues.append({"id": claim_id, "kind": "missing_evidence"})
         verified = []
-        verified_sources = set()
         for item in references:
             source_id = text(item["source_id"])
             locator = text(item["locator"])
@@ -172,7 +171,6 @@ def check(ledger, source_root=None):
             else:
                 checked_quotes += 1
                 verified.append(quote)
-                verified_sources.add(source_id)
         if source_root is not None and "required_quotes" in claim:
             required = claim["required_quotes"]
             if not isinstance(required, list) or any(not isinstance(item, str) or not item.strip() for item in required):
@@ -180,12 +178,6 @@ def check(ledger, source_root=None):
             for excerpt in required:
                 if not any(contains_quote(quote, text(excerpt)) for quote in verified):
                     issues.append({"id": claim_id, "kind": "required_quote_missing", "quote": excerpt})
-        if source_root is not None and "required_source_ids" in claim:
-            required = claim["required_source_ids"]
-            if not isinstance(required, list):
-                raise ValueError("required_source_ids must be a list of source IDs")
-            for source_id in sorted({text(item) for item in required} - verified_sources):
-                issues.append({"id": claim_id, "kind": "required_source_missing", "source_id": source_id})
     result = {"assertions": len(ids), "checked_quotes": checked_quotes, "issues": issues}
     if source_root is not None:
         result["source_files"] = source_files

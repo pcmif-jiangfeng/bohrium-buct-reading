@@ -171,6 +171,7 @@ def extract_page(page, layout, split):
 
 def mark_recurring_margins(pages):
     groups = {}
+    number_groups = {}
     for page in pages:
         if not page["lines"]:
             continue
@@ -180,30 +181,35 @@ def mark_recurring_margins(pages):
             y0, y1 = line["bbox"][1::2]
             side = "header" if y1 <= top + band else "footer" if y0 >= bottom - band else None
             if side:
-                key = (side, line["text"], round((y0 - top) / (bottom - top), 2))
+                level = round((y0 - top) / (bottom - top), 2)
+                key = (side, line["text"], level)
                 groups.setdefault(key, []).append((page["physical_page"], line))
+                value = line["text"].strip()
+                if value.isascii() and value.isdecimal() and len(value) <= 6:
+                    offset = int(value) - page["physical_page"]
+                    width = page["page_bbox"][2] - page["page_bbox"][0]
+                    if width > 0:
+                        left = round((line["bbox"][0] - page["page_bbox"][0]) / width, 2)
+                        number_groups.setdefault((side, level, left, offset), []).append((page["physical_page"], line))
     for (side, _, _), occurrences in groups.items():
         if len({page for page, _ in occurrences}) >= 2:
             for _, line in occurrences:
                 line["margin_candidate"] = side
+    for (side, _, _, _), occurrences in number_groups.items():
+        if len({page for page, _ in occurrences}) >= 3:
+            for _, line in occurrences:
+                line["margin_candidate"] = side
+                line["page_number_candidate"] = True
 
 
-def selected_pages(pages, first, last):
-    count = len(pages)
-    if first > count or (last is not None and last > count):
-        raise ValueError(f"requested pages are outside the PDF ({count} pages)")
-    for number in range(first, (last or count) + 1):
-        yield number, pages[number - 1]
-
-
-def recover_page_text(path, first, last):
+def recover_page_text(path):
     from pypdf import PdfReader
     from pypdf.errors import PdfReadError
 
     try:
         reader = PdfReader(path)
         pages = []
-        for number, page in selected_pages(reader.pages, first, last):
+        for number, page in enumerate(reader.pages, start=1):
             raw = page.extract_text() or ""
             pages.append({"physical_page": number, "page_text": raw,
                           "warnings": ["Verify reading order and tables on the rendered page."
@@ -220,19 +226,15 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--layout", choices=("auto", "single", "two"), default="auto")
     parser.add_argument("--split", type=float, default=0.5)
-    parser.add_argument("--first-page", type=int, default=1, help="first physical PDF page (one-based)")
-    parser.add_argument("--last-page", type=int, help="last physical PDF page (inclusive)")
     args = parser.parse_args()
     if not 0.2 < args.split < 0.8 or args.pdf.resolve() == args.out.resolve():
         parser.error("split must be between 0.2 and 0.8 and output must differ from source")
-    if args.first_page < 1 or (args.last_page is not None and args.last_page < args.first_page):
-        parser.error("first and last pages must form a positive inclusive range")
 
     try:
         import pdfplumber
     except ImportError:
         try:
-            result = recover_page_text(args.pdf, args.first_page, args.last_page)
+            result = recover_page_text(args.pdf)
         except (ImportError, ValueError, OSError) as error:
             print(f"extract_layout: page-text recovery unavailable: {error}", file=sys.stderr)
             return 2
@@ -245,7 +247,7 @@ def main():
     try:
         with pdfplumber.open(args.pdf) as pdf:
             pages = []
-            for _, page in selected_pages(pdf.pages, args.first_page, args.last_page):
+            for page in pdf.pages:
                 try:
                     pages.append(extract_page(page, args.layout, args.split))
                 except page_errors as error:

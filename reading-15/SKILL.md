@@ -39,4 +39,4 @@ For two illustrative experiments pointing to a shared polymer via `studies_mater
 
 Queries may filter by conditions as well as the source and directed relation. Use the exact condition label from the edge. Records without a matching condition are omitted from that query. Follow the returned evidence to verify comparability across studies.
 
-For a comparison that needs evidence from particular papers, set require_sources on the single-edge query. The result reports missing_required_sources alongside any matches. A nonempty list identifies papers for which the query still lacks an evidenced relation.
+For a node or edge that asserts a measured value, optionally use measurement_text for the complete printed expression. The checker requires that expression to appear in one of the verified quotations. Keep the original value and unit together and verify the relation in context.

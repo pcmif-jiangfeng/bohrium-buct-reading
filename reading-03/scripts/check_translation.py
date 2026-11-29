@@ -50,7 +50,13 @@ def check(ledger):
         for token, difference in (numbers(translation) - numbers(text)).items():
             issues.append({"id": passage_id, "kind": "added_number", "text": token, "count": difference})
         for token in map(normalized, original.get("protected", [])):
-            if not text.count(token) or text.count(token) != translation.count(token):
+            left = r"(?<![A-Za-z0-9_])" if re.match(r"[A-Za-z0-9_]", token) else ""
+            right = r"(?![A-Za-z0-9_₀₁₂₃₄₅₆₇₈₉⁰¹²³⁴⁵⁶⁷⁸⁹])" if re.search(r"[A-Za-z0-9_]$", token) else ""
+            if token[-1].isdigit():
+                right += r"(?![.,]\d)"
+            literal = re.compile(left + re.escape(token) + right)
+            occurrences = len(literal.findall(text))
+            if not occurrences or occurrences != len(literal.findall(translation)):
                 issues.append({"id": passage_id, "kind": "protected_token", "text": token})
         for term_source, term_target in glossary:
             pattern = rf"(?<![A-Za-z0-9]){re.escape(term_source)}(?![A-Za-z0-9])"

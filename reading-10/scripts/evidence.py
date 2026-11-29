@@ -13,6 +13,11 @@ import xml.etree.ElementTree as ET
 
 HEADING = re.compile(r"^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$")
 NUMBER = re.compile(r"(?:(?:<=|>=|[<>≤≥])\s*)?[+\-−]?[0-9]+(?:[.,][0-9]+)*(?:[eE][+\-−]?[0-9]+)?[%‰]?")
+UNIT = r"(?:°[CF]|µL|μL|mL|L|µg|μg|mg|kg|g|µm|μm|nm|mm|cm|km|m|kPa|MPa|Pa|rpm|Hz|min|s)"
+MEASUREMENT = re.compile(
+    rf"(?<![A-Za-z0-9_.])({NUMBER.pattern})\s*({UNIT}(?:\s*/\s*{UNIT})?)"
+    r"(?![A-Za-z0-9])"
+)
 EMBEDDED_JATS_BLOCKS = {"fig", "fig-group", "table-wrap", "boxed-text", "list", "disp-quote"}
 
 
@@ -20,10 +25,18 @@ def normalized(text):
     return " ".join(unicodedata.normalize("NFC", text).split())
 
 
+def normalized_number(token):
+    return re.sub(r"\s+", "", token).replace("≤", "<=").replace("≥", ">=").replace("−", "-").lower()
+
+
 def number_tokens(text):
     compact_percent = re.sub(r"(?<=[0-9])\s+([%‰])", r"\1", text)
-    return {re.sub(r"\s+", "", token).replace("≤", "<=").replace("≥", ">=")
-            .replace("−", "-").lower() for token in NUMBER.findall(compact_percent)}
+    return {normalized_number(token) for token in NUMBER.findall(compact_percent)}
+
+
+def measurement_tokens(passage):
+    return {f"{normalized_number(value)} {unit.replace('μ', 'µ').replace(' ', '')}"
+            for value, unit in MEASUREMENT.findall(normalized(passage))}
 
 
 def text_blocks(text, markdown=False):
@@ -138,7 +151,6 @@ def pdf_blocks(path):
             blank_pages.append(page_number)
         for block in blocks:
             block["locator"] = f"physical PDF page {page_number}, extracted {block['locator']}"
-            block["physical_page"] = page_number
             passages.append(block)
     warnings = []
     if blank_pages:
@@ -190,7 +202,7 @@ def check_evidence(entries, indexes):
             key = (source_id, item["id"])
             if key in passages:
                 raise ValueError(f"duplicate anchor: {source_id}/{item['id']}")
-            passages[key] = item
+            passages[key] = normalized(item["text"])
 
     failures = []
     seen_ids = set()
@@ -206,23 +218,24 @@ def check_evidence(entries, indexes):
             failures.append(f"{note_id}: expected a nonempty claim and evidence list")
             continue
         quoted_numbers = set()
+        quoted_measurements = set()
         for citation in citations:
             key = (citation["source_id"], citation["anchor_id"])
             quote = normalized(citation["quote"])
             if key not in passages:
                 failures.append(f"{note_id}: unknown anchor {key[0]}/{key[1]}")
-            elif "physical_page" in citation and (
-                type(citation["physical_page"]) is not int or citation["physical_page"] != passages[key].get("physical_page")
-            ):
-                failures.append(f"{note_id}: physical page differs at {key[0]}/{key[1]}")
-            elif not quote or not matches_quote(quote, normalized(passages[key]["text"])):
+            elif not quote or not matches_quote(quote, passages[key]):
                 failures.append(f"{note_id}: quote does not match {key[0]}/{key[1]}")
             else:
                 valid_citations += 1
                 quoted_numbers.update(number_tokens(quote))
+                quoted_measurements.update(measurement_tokens(quote))
         unverified = number_tokens(claim) - quoted_numbers
         if unverified:
             failures.append(f"{note_id}: numbers absent from matching quotes: {', '.join(sorted(unverified))}")
+        missing_measurements = measurement_tokens(claim) - quoted_measurements
+        if missing_measurements:
+            failures.append(f"{note_id}: measurements absent from matching quotes: {', '.join(sorted(missing_measurements))}")
     return {
         "status": "fail" if failures else "pass",
         "claims": len(entries),

@@ -34,3 +34,5 @@ Input passage `P4` reads “At 25 °C, the concentration did not exceed 2 mM [3]
 When checking thresholds, keep the operator attached to its value. The checker flags a reversed or dropped symbolic inequality and accepts equivalent ASCII and Unicode forms. Review a comparator translated into words in context.
 
 If the case provides a segment list or document inventory, record its IDs in expected_segment_ids in source order. The checker catches a segment missing from both the source and translation lists. Build the expected list from the actual document or supplied manifest before editing.
+
+Protect exact experimental symbols and identifiers when translating. An approved literal such as CO must occur as its own token, so CO2 does not satisfy that protection. Check nearby chemical notation and any intentional expansion in the target language.
