@@ -53,3 +53,5 @@ Preserve comparison operators with numerical claims. For example, a quote report
 In the JATS index, use the row-level anchor for a result reported in a table. Each row anchor includes the original table locator and its one-based row position. Cite the header row or footnote separately when they determine the unit or scope.
 
 If a question names a physical PDF page, record physical_page with the citation. This checks the page even when identical wording appears on several pages. The review export includes the resolved page when available.
+
+For repeated wording in different parts of a paper, copy the expected section path from the index into the citation. The verifier checks that path and includes the resolved headings in the source audit.

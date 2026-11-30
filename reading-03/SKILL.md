@@ -40,3 +40,5 @@ When checking thresholds, keep the operator attached to its value. The checker f
 In the bilingual export, use each passage status to separate ready pairs from missing or unresolved translations. The per-passage issues identify the checks that require review. If document order or coverage fails globally, confirm source order before treating the pairs as complete.
 
 The editable export still checks every pair with a matching source ID if another translation is missing or out of order. Keep the overall status partial, repair the missing or misplaced passage, and use the remaining pair-level issues to guide corrections.
+
+Carry each original locator into the editable alignment. Put an original passage ID, source heading or physical-page locator in the source row locator field so it stays beside the translation after export.

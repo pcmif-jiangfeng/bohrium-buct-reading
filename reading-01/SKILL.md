@@ -44,3 +44,5 @@ When a single damaged page fails extraction, the report keeps the other pages an
 The selectable text extractor collapses coincident duplicates that have the same font and size. This helps with overprinted text layers. Verify suspicious symbols and repeated text against the page image.
 
 When visual review shows one page uses a single column in an otherwise two-column document, repeat --single-column-page for the selected physical pages. Use this override after checking a render. The built-in text-only recovery has no column controls.
+
+Use source_page_count to distinguish the length of the original PDF from the set of pages examined. Retain physical page IDs in the final result for pages selected or recovered separately.

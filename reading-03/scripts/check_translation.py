@@ -83,8 +83,11 @@ def main():
                 target = targets.pop(identifier, None)
                 reasons = issues_by_id.get(identifier, [])
                 status = "missing" if target is None else "needs_review" if reasons or not result["checked"] else "checked"
-                passages.append({"id": identifier, "source": row["source"], "target": target,
-                                 "status": status, "issues": reasons})
+                pair = {"id": identifier, "source": row["source"], "target": target,
+                        "status": status, "issues": reasons}
+                if "locator" in row:
+                    pair["locator"] = normalized(row["locator"])
+                passages.append(pair)
             export = {"status": "partial" if result["issues"] else "checked", "passages": passages,
                       "unmatched_translations": targets, "issues": result["issues"]}
             args.aligned_out.parent.mkdir(parents=True, exist_ok=True)

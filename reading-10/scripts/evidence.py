@@ -195,7 +195,7 @@ def check_evidence(entries, indexes, include_review=False):
             legacy_page = re.match(r"^physical PDF page ([1-9][0-9]*),", locator or "")
             if physical_page is None and legacy_page:
                 physical_page = int(legacy_page[1])
-            passages[key] = (normalized(item["text"]), locator, index.get("filename"), physical_page)
+            passages[key] = (normalized(item["text"]), locator, index.get("filename"), physical_page, item.get("section", []))
 
     failures = []
     seen_ids = set()
@@ -224,13 +224,17 @@ def check_evidence(entries, indexes, include_review=False):
                 type(citation["physical_page"]) is not int or citation["physical_page"] != passages[key][3]
             ):
                 failures.append(f"{note_id}: physical page differs at {key[0]}/{key[1]}")
+            elif "section" in citation and citation["section"] != passages[key][4]:
+                failures.append(f"{note_id}: section differs at {key[0]}/{key[1]}")
             elif not quote or not matches_quote(quote, passages[key][0]):
                 failures.append(f"{note_id}: quote does not match {key[0]}/{key[1]}")
             else:
                 valid_citations += 1
                 quoted_numbers.update(number_tokens(quote))
-                _, locator, file, physical_page = passages[key]
+                _, locator, file, physical_page, section = passages[key]
                 resolved = {"source_id": key[0], "anchor_id": key[1], "locator": locator, "filename": file, "quote": quote}
+                if section:
+                    resolved["section"] = section
                 if physical_page is not None:
                     resolved["physical_page"] = physical_page
                 verified_evidence.append(resolved)

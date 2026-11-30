@@ -5,10 +5,6 @@ description: Build an evidence-backed literature graph, distinguish shared conce
 
 # Provenance-scoped literature graph
 
-## Build the corpus before running queries
-
-Copy expected_source_ids from the supplied corpus manifest. Inventory each paper before linking entities. Run the case queries and check missing_sources, source_coverage and the actual quoted passages. Keep verified results for available sources when a paper is missing, and label the coverage partial in the final contract.
-
 ## Inventory the supplied corpus
 
 Read `/input/case.json`, the supplied `task.md`, and the actual inputs. Start with `corpus-manifest.json` when present. Match each paper to its own source identifier, DOI, title, authors, version, source hash and license as supplied. Treat alternate formats of one paper as representations of that source. When the aggregate index omits provenance, look back at the individual material files or publisher XML. Keep the supplied JATS paragraph IDs. Use PDF page numbers only when you have real pages.
@@ -42,3 +38,5 @@ Use the available Python command. The checker rejects unknown node references, w
 For two illustrative experiments pointing to a shared polymer via `studies_material`, start at `sample-a`. Set the first step to `out` with the first paper's `source_id`, and the second to `in` with the second paper's `source_id`. Give both steps the `studies_material` predicate filter and set `allow_cross_source: true`. The result links `sample-a`, the polymer concept, and `sample-b` with two separately cited edges. An absent second relation yields `no_match`.
 
 Queries may filter by conditions as well as the source and directed relation. Use the exact condition label from the edge. Records without a matching condition are omitted from that query. Follow the returned evidence to verify comparability across studies.
+
+Run query_graph.py with --source-root when the corpus provides original XML or JSON. Set the relative path and selectors for each source. Use id:Par1, indexed xml:front[1]/article-meta[1]/abstract[1]/p[1], or json:/paragraphs/0/text. The strict run reads the original passages and reports each source file checksum. Verify the intended relation and conditions in each recovered passage.

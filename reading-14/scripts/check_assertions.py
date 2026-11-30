@@ -165,6 +165,7 @@ def check(ledger, source_root=None, include_evidence=False):
         if not references:
             issues.append({"id": claim_id, "kind": "missing_evidence"})
         verified = []
+        verified_by_source = {}
         for item in references:
             source_id = text(item["source_id"])
             locator = text(item["locator"])
@@ -177,6 +178,7 @@ def check(ledger, source_root=None, include_evidence=False):
             else:
                 checked_quotes += 1
                 verified.append(quote)
+                verified_by_source.setdefault(source_id, []).append(quote)
                 if include_evidence:
                     path, selectors = source_locations[source_id]
                     verified_evidence.append({"id": claim_id, "source_id": source_id, "locator": locator,
@@ -188,6 +190,15 @@ def check(ledger, source_root=None, include_evidence=False):
             for excerpt in required:
                 if not any(contains_quote(quote, text(excerpt)) for quote in verified):
                     issues.append({"id": claim_id, "kind": "required_quote_missing", "quote": excerpt})
+        if source_root is not None and "required_source_quotes" in claim:
+            required = claim["required_source_quotes"]
+            if not isinstance(required, list):
+                raise ValueError("required_source_quotes must be a list")
+            for item in required:
+                source_id, excerpt = text(item["source_id"]), text(item["quote"])
+                if not any(contains_quote(quote, excerpt) for quote in verified_by_source.get(source_id, [])):
+                    issues.append({"id": claim_id, "kind": "required_source_quote_missing",
+                                   "source_id": source_id, "quote": excerpt})
     result = {"assertions": len(ids), "checked_quotes": checked_quotes, "issues": issues}
     if source_root is not None:
         result["source_files"] = source_files

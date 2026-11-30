@@ -2,16 +2,19 @@
 
 import argparse
 from collections import defaultdict
+import hashlib
 from itertools import islice
 import json
 import re
 from pathlib import Path
 import unicodedata
+import xml.etree.ElementTree as ET
 
 
 QUERY_FIELDS = {"subject", "object", "predicate", "source_id", "conditions"}
 DIRECTIONS = {"out": ("subject", "object"), "in": ("object", "subject")}
 MAX_ROUTES = 100
+XML_STEP = re.compile(r"([A-Za-z_][\w.-]*)\[([1-9]\d*)\]")
 
 
 def text(value):
@@ -28,6 +31,65 @@ def records(rows):
             raise ValueError(f"duplicate ID: {identifier}")
         by_id[identifier] = row
     return by_id
+
+
+def selected_passage(document, selector, xml):
+    if xml and selector.startswith("id:"):
+        identifier = selector[3:]
+        found = [node for node in document.iter()
+                 if identifier in (node.get("id"), node.get("{http://www.w3.org/XML/1998/namespace}id"))]
+        if len(found) == 1:
+            return "".join(found[0].itertext())
+    if xml and selector.startswith("xml:"):
+        node = document
+        for part in selector[4:].split("/"):
+            match = XML_STEP.fullmatch(part)
+            if not match:
+                break
+            children = [child for child in node if child.tag.rsplit("}", 1)[-1] == match[1]]
+            index = int(match[2]) - 1
+            if index >= len(children):
+                break
+            node = children[index]
+        else:
+            return "".join(node.itertext())
+    if not xml and selector.startswith("json:/") and not re.search(r"~(?![01])", selector):
+        node = document
+        for part in selector[6:].split("/"):
+            key = part.replace("~1", "/").replace("~0", "~")
+            if isinstance(node, dict) and key in node:
+                node = node[key]
+            elif isinstance(node, list) and re.fullmatch(r"0|[1-9][0-9]*", key) and int(key) < len(node):
+                node = node[int(key)]
+            else:
+                break
+        else:
+            if isinstance(node, str):
+                return node
+    raise ValueError(f"unresolved source locator: {selector}")
+
+
+def bind_sources(sources, root):
+    root = root.resolve(strict=True)
+    receipts = []
+    for identifier, source in sources.items():
+        relative = Path(source["path"])
+        path = (root / relative).resolve()
+        if relative.is_absolute() or not path.is_relative_to(root):
+            raise ValueError(f"{identifier}: source must be inside the source root")
+        suffix = path.suffix.lower()
+        if suffix not in {".xml", ".nxml", ".json"}:
+            raise ValueError(f"{identifier}: expected original JATS XML or JSON")
+        data = path.read_bytes()
+        xml = suffix != ".json"
+        document = ET.fromstring(data) if xml else json.loads(data)
+        selectors = source["selectors"]
+        if not isinstance(selectors, dict) or not selectors:
+            raise ValueError(f"{identifier}: expected a nonempty selector map")
+        passages = {key: text(selected_passage(document, text(value), xml)) for key, value in selectors.items()}
+        sources[identifier] = {**source, "passages": passages}
+        receipts.append({"id": identifier, "path": relative.as_posix(), "sha256": hashlib.sha256(data).hexdigest()})
+    return receipts
 
 
 def contains_quote(passage, quote):
@@ -113,13 +175,14 @@ def query_path(query_id, query, edges, nodes):
             "nodes": [nodes[key] for key in dict.fromkeys(key for route in kept for key in route["node_ids"])]}
 
 
-def run(graph):
+def run(graph, source_root=None):
     sources = records(graph["sources"])
     nodes = records(graph["nodes"])
     edges = records(graph["edges"])
     queries = records(graph["queries"])
     if not sources or "concept" in sources or not nodes or not queries:
         raise ValueError("sources, nodes and queries are required; concept is reserved for node scope")
+    source_files = bind_sources(sources, source_root) if source_root is not None else None
 
     node_sources = {}
     for node_id, node in nodes.items():
@@ -162,13 +225,8 @@ def run(graph):
         }
     result = {"sources": len(sources), "nodes": len(nodes), "edges": len(edges), "queries": results,
               "source_coverage": coverage}
-    if "expected_source_ids" in graph:
-        expected = graph["expected_source_ids"]
-        if not isinstance(expected, list) or not expected:
-            raise ValueError("expected_source_ids must be a nonempty manifest of source IDs")
-        missing = sorted({text(value) for value in expected} - sources.keys())
-        result["missing_sources"] = missing
-        result["coverage_status"] = "partial" if missing else "complete"
+    if source_files is not None:
+        result["source_files"] = source_files
     return result
 
 
@@ -176,15 +234,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("graph", type=Path)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--source-root", type=Path, help="verify evidence directly against supplied source files")
     args = parser.parse_args()
     try:
         if args.graph.resolve() == args.out.resolve():
             raise ValueError("input and output paths must differ")
-        result = run(json.loads(args.graph.read_text(encoding="utf-8-sig")))
+        graph = json.loads(args.graph.read_text(encoding="utf-8-sig"))
+        if args.source_root and any(args.out.resolve() == (args.source_root / row["path"]).resolve()
+                                    for row in graph["sources"]):
+            raise ValueError("output cannot overwrite a source file")
+        result = run(graph, args.source_root)
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         print(json.dumps({key: (len(value) if key == "queries" else value) for key, value in result.items()}))
-    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, ET.ParseError) as error:
         parser.error(str(error))
 
 

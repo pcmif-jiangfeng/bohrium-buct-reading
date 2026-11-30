@@ -207,7 +207,8 @@ def recover_page_text(path, requested=None):
     except PdfReadError as error:
         raise ValueError(str(error)) from error
     status = "needs_review" if any(p["page_text"].strip() for p in pages) else "no_selectable_text"
-    return {"source": path.name, "method": "pypdf_page_text", "status": status, "pages": pages}
+    return {"source": path.name, "source_page_count": len(reader.pages), "method": "pypdf_page_text",
+            "status": status, "pages": pages}
 
 
 def main():
@@ -246,8 +247,9 @@ def main():
     try:
         with pdfplumber.open(args.pdf) as pdf:
             pages = []
-            selected = sorted(set(args.physical_page)) if args.physical_page else range(1, len(pdf.pages) + 1)
-            if args.physical_page and max(selected) > len(pdf.pages):
+            page_count = len(pdf.pages)
+            selected = sorted(set(args.physical_page)) if args.physical_page else range(1, page_count + 1)
+            if args.physical_page and max(selected) > page_count:
                 raise ValueError("requested page is outside the PDF")
             if single_pages and not single_pages.issubset(selected):
                 raise ValueError("single-column override is outside the selected pages")
@@ -269,7 +271,8 @@ def main():
         status = "extraction_failed" if any(page.get("extraction_failed") for page in pages) else "no_selectable_text"
     elif any(page["warnings"] for page in pages):
         status = "needs_review"
-    result = {"source": args.pdf.name, "coordinate_system": "pdfplumber page with y increasing down", "status": status, "pages": pages}
+    result = {"source": args.pdf.name, "source_page_count": page_count,
+              "coordinate_system": "pdfplumber page with y increasing down", "status": status, "pages": pages}
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"status": status, "pages": len(pages), "lines": sum(len(page["lines"]) for page in pages)}))

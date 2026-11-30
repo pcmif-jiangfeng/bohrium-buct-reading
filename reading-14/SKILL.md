@@ -41,3 +41,5 @@ For assertions checked against original files, optionally set required_quotes to
 When the supplied manifest identifies a specific source version by SHA-256, put that checksum in the source record. The checker compares the original bytes before accepting citations from the file. A mismatch leaves that source and its claims open for verification.
 
 The strict evidence export includes both the original relative source path and the source selector. Use them with the quotation and source digest so a reviewer can follow the evidence without opening the intermediate ledger.
+
+When a qualifier must come from one particular paper, use required_source_quotes with source_id and quote. The check keeps the claim in review when the words appear only in a different paper.
