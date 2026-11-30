@@ -5,6 +5,7 @@ from bisect import bisect_right
 from itertools import groupby
 import json
 from pathlib import Path
+import re
 import sys
 
 
@@ -102,11 +103,8 @@ def rounded_box(box):
 def ruled_tables(page):
     for table in sorted(page.find_tables(), key=lambda item: (item.bbox[1], item.bbox[0])):
         values = table.extract(x_tolerance=1.7)
-        filled = [sum(bool(text and text.strip()) for text in row) for row in values]
-        # A header and two labeled rows can describe a grid with missing measurements.
-        row_labels = sum(bool(row and row[0] and row[0].strip()) for row in values[1:])
-        sparse = len(filled) >= 3 and filled[0] >= 2 and row_labels >= 2
-        if sum(count >= 2 for count in filled) < 2 and not sparse:
+        # Two populated rows distinguish a data grid from most frames and artwork.
+        if sum(sum(bool(text and text.strip()) for text in row) >= 2 for row in values) < 2:
             continue
         rows = [[None if box is None else {"text": text or "", "bbox": rounded_box(box)}
                  for box, text in zip(row.cells, texts)] for row, texts in zip(table.rows, values)]
@@ -191,14 +189,30 @@ def mark_recurring_margins(pages):
                 line["margin_candidate"] = side
 
 
-def recover_page_text(path):
+def selected_pages(specification, page_count):
+    if specification is None:
+        return range(1, page_count + 1)
+    result = set()
+    for part in specification.split(","):
+        match = re.fullmatch(r"([1-9][0-9]*)(?:-([1-9][0-9]*))?", part.strip())
+        if not match:
+            raise ValueError("pages must be one-based numbers or inclusive ranges, such as 2-4,7")
+        start, stop = int(match[1]), int(match[2] or match[1])
+        if not 1 <= start <= stop <= page_count:
+            raise ValueError(f"selected pages must be in physical page range 1-{page_count}")
+        result.update(range(start, stop + 1))
+    return sorted(result)
+
+
+def recover_page_text(path, selection=None):
     from pypdf import PdfReader
     from pypdf.errors import PdfReadError
 
     try:
         reader = PdfReader(path)
         pages = []
-        for number, page in enumerate(reader.pages, start=1):
+        for number in selected_pages(selection, len(reader.pages)):
+            page = reader.pages[number - 1]
             raw = page.extract_text() or ""
             pages.append({"physical_page": number, "page_text": raw,
                           "warnings": ["Verify reading order and tables on the rendered page."
@@ -215,6 +229,7 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--layout", choices=("auto", "single", "two"), default="auto")
     parser.add_argument("--split", type=float, default=0.5)
+    parser.add_argument("--pages", help="physical page numbers or ranges, such as 2-4,7")
     args = parser.parse_args()
     if not 0.2 < args.split < 0.8 or args.pdf.resolve() == args.out.resolve():
         parser.error("split must be between 0.2 and 0.8 and output must differ from source")
@@ -223,7 +238,7 @@ def main():
         import pdfplumber
     except ImportError:
         try:
-            result = recover_page_text(args.pdf)
+            result = recover_page_text(args.pdf, args.pages)
         except (ImportError, ValueError, OSError) as error:
             print(f"extract_layout: page-text recovery unavailable: {error}", file=sys.stderr)
             return 2
@@ -236,7 +251,8 @@ def main():
     try:
         with pdfplumber.open(args.pdf) as pdf:
             pages = []
-            for page in pdf.pages:
+            for number in selected_pages(args.pages, len(pdf.pages)):
+                page = pdf.pages[number - 1]
                 try:
                     pages.append(extract_page(page, args.layout, args.split))
                 except page_errors as error:

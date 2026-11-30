@@ -117,19 +117,34 @@ def jats_blocks(path):
     yield from table_rows
 
 
-def pdf_blocks(path):
+def pdf_pages(path):
     binary = shutil.which("pdftotext")
-    if binary is None:
-        raise ValueError("pdftotext is unavailable. Render or OCR the PDF with the available tools.")
-    completed = subprocess.run(
-        [binary, "-enc", "UTF-8", str(path.resolve()), "-"],
-        capture_output=True,
-        check=True,
-        timeout=120,
-    )
-    pages = completed.stdout.decode("utf-8").split("\f")
-    if len(pages) > 1 and pages[-1] == "":
-        pages.pop()
+    if binary:
+        completed = subprocess.run(
+            [binary, "-enc", "UTF-8", str(path.resolve()), "-"],
+            capture_output=True, check=True, timeout=120,
+        )
+        pages = completed.stdout.decode("utf-8").split("\f")
+        if len(pages) > 1 and pages[-1] == "":
+            pages.pop()
+        warnings = ["pdftotext emitted warnings. Verify affected material in the source PDF."] if completed.stderr.strip() else []
+        return pages, warnings
+
+    try:
+        from pypdf import PdfReader
+        from pypdf.errors import PdfReadError
+    except ImportError as error:
+        raise ValueError("PDF text indexing requires pdftotext or pypdf. Render or OCR the PDF with the available tools.") from error
+    try:
+        return [page.extract_text() or "" for page in PdfReader(path).pages], [
+            "pypdf recovered text by physical page. Check multi-column order, figures and tables on the rendered PDF.",
+        ]
+    except PdfReadError as error:
+        raise ValueError(f"PDF text recovery failed: {error}") from error
+
+
+def pdf_blocks(path):
+    pages, warnings = pdf_pages(path)
     passages = []
     blank_pages = []
     for page_number, page in enumerate(pages, start=1):
@@ -139,11 +154,8 @@ def pdf_blocks(path):
         for block in blocks:
             block["locator"] = f"physical PDF page {page_number}, extracted {block['locator']}"
             passages.append(block)
-    warnings = []
     if blank_pages:
         warnings.append(f"Pages without extractable text: {blank_pages}")
-    if completed.stderr.strip():
-        warnings.append("pdftotext emitted warnings. Verify affected material in the source PDF.")
     return passages, warnings
 
 
@@ -170,12 +182,8 @@ def read_json(path):
 
 
 def matches_quote(quote, passage):
-    left = r"(?<![A-Za-z0-9_])" if re.match(r"[A-Za-z0-9_]", quote) else ""
-    right = r"(?![A-Za-z0-9_])" if re.search(r"[A-Za-z0-9_]$", quote) else ""
-    if quote[0].isdigit():
-        left += r"(?<![0-9.+−-])(?<![0-9],)"
-    if quote[-1].isdigit():
-        right += r"(?![.,][0-9])"
+    left = r"(?<![0-9.+−-])(?<![0-9],)" if quote[0].isdigit() else ""
+    right = r"(?![0-9]|[.,][0-9])" if quote[-1].isdigit() else ""
     return re.search(left + re.escape(quote) + right, passage) is not None
 
 

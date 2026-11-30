@@ -5,7 +5,7 @@ description: Produce section-aligned notes or a structured paper card from suppl
 
 # Evidence-linked paper notes
 
-Quote complete words and scientific values from the anchored passage. Do not trim the start or end of a word to create a supporting phrase.
+Index a supplied PDF with pdftotext when available. With pypdf installed, the indexer can recover text by physical page without pdftotext. Verify columns, equations and tables against rendered pages when the fallback warning appears.
 
 ## Read the case contract
 

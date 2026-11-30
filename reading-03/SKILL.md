@@ -5,6 +5,8 @@ description: Translate supplied scientific literature as aligned source and targ
 
 # Aligned scientific translation
 
+Use --aligned-out to recover the verified pairs when a segment is missing or out of order. Keep the document partial until the full sequence is restored. Within the retained pairs, correct the specific passage-level findings.
+
 ## Produce the bilingual result
 
 Inventory the requested passage IDs directly from the source before translation. Align each complete original passage with its translation and keep the original labels. Use --aligned-out to write editable pairs with audit issues and unmatched passages. Reopen that output and spot-check a heading, a technical statement and a caption or formula when present. Copy the reviewed pairs into the case output contract.
@@ -36,7 +38,5 @@ An unavailable check is a gap, never a pass. Use `python` on Windows if that is 
 Input passage `P4` reads “At 25 °C, the concentration did not exceed 2 mM [3].” A target field can read “在 25 °C 下，浓度未超过 2 mM [3]。” Use protected strings `°C`, `mM` and `[3]`, and keep the same passage ID so the range, negation and reference can be reviewed.
 
 When checking thresholds, keep the operator attached to its value. The checker flags a reversed or dropped symbolic inequality and accepts equivalent ASCII and Unicode forms. Review a comparator translated into words in context.
-
-Keep measured values attached to their original units. When the numbers match but a common unit is paired with the wrong value, use the reported measurement to repair the affected sentence and rerun the bilingual export. Review localized unit names in context.
 
 In the bilingual export, use each passage status to separate ready pairs from missing or unresolved translations. The per-passage issues identify the checks that require review. If document order or coverage fails globally, confirm source order before treating the pairs as complete.

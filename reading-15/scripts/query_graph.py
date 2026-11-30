@@ -69,6 +69,29 @@ def edge_matches(edge, filters):
     return True
 
 
+def lookup_nodes(query_id, lookup, nodes, source_ids, node_sources):
+    if not isinstance(lookup, dict) or set(lookup) - {"term", "source_id"}:
+        raise ValueError(f"{query_id}: lookup expects a term and optional source_id")
+    term = text(lookup["term"])
+    source_id = text(lookup["source_id"]) if "source_id" in lookup else None
+    if source_id is not None and source_id not in source_ids:
+        raise ValueError(f"{query_id}: unknown lookup source")
+    matches = []
+    for node_id, node in nodes.items():
+        if source_id and source_id not in node_sources[node_id]:
+            continue
+        evidence = [item for item in node["evidence"] if not source_id or text(item["source_id"]) == source_id]
+        alias_supported = any(
+            text(alias).casefold() == term.casefold()
+            and any(contains_quote(text(item["quote"]).casefold(), term.casefold()) for item in evidence)
+            for alias in node.get("aliases", [])
+        )
+        if text(node["label"]).casefold() == term.casefold() or alias_supported:
+            matches.append(node)
+    status = "matched" if len(matches) == 1 else "ambiguous" if matches else "no_match"
+    return {"id": query_id, "lookup": lookup, "status": status, "nodes": matches, "edges": []}
+
+
 def query_path(query_id, query, edges, nodes):
     start = text(query["start"])
     allow_switch = query.get("allow_cross_source", False)
@@ -124,6 +147,9 @@ def run(graph):
     node_sources = {}
     for node_id, node in nodes.items():
         text(node["label"])
+        if "aliases" in node and (not isinstance(node["aliases"], list)
+                                  or any(not isinstance(value, str) or not value.strip() for value in node["aliases"])):
+            raise ValueError(f"{node_id}: aliases must be a list of nonempty strings")
         scope = text(node["scope"])
         supports = verify_evidence(node, sources)
         if scope != "concept" and supports != {scope}:
@@ -142,35 +168,21 @@ def run(graph):
 
     results = []
     for query_id, query in queries.items():
+        if "lookup" in query:
+            if set(query) != {"id", "lookup"}:
+                raise ValueError(f"{query_id}: a node lookup is a separate query")
+            results.append(lookup_nodes(query_id, query["lookup"], nodes, sources, node_sources))
+            continue
         if "path" in query:
-            if "compare_sources" in query:
-                raise ValueError(f"{query_id}: compare_sources applies to single-edge queries")
             results.append(query_path(query_id, query, edges, nodes))
             continue
         filters = query_filters(query_id, query["filters"])
-        comparison = query.get("compare_sources")
-        if "compare_sources" in query:
-            if (not isinstance(comparison, list) or len(comparison) < 2
-                    or any(not isinstance(source, str) or source not in sources for source in comparison)
-                    or len(set(comparison)) != len(comparison) or "source_id" in filters):
-                raise ValueError(f"{query_id}: compare distinct known sources with the same unscoped filters")
         matches = [edge for edge in edges.values() if edge_matches(edge, filters)]
-        if comparison:
-            matches = [edge for edge in matches if text(edge["source_id"]) in comparison]
         matched_nodes = dict.fromkeys(text(edge[field]) for edge in matches for field in ("subject", "object"))
-        result = {
+        results.append({
             "id": query_id, "filters": filters, "status": "matched" if matches else "no_match",
             "edges": matches, "nodes": [nodes[node_id] for node_id in matched_nodes],
-        }
-        if comparison:
-            groups = {source: [] for source in comparison}
-            for edge in matches:
-                groups[text(edge["source_id"])].append(text(edge["id"]))
-            result["comparison"] = [
-                {"source_id": source, "status": "matched" if ids else "no_match", "edge_ids": ids}
-                for source, ids in groups.items()
-            ]
-        results.append(result)
+        })
     coverage = {}
     for source_id in sources:
         coverage[source_id] = {

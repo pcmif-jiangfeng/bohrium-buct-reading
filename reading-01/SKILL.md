@@ -5,7 +5,7 @@ description: Parse scientific PDFs into source-anchored text and ruled table cel
 
 # Auditable scientific PDF parsing
 
-Keep explicit blank cells in ruled tables with a header and labeled data rows. Verify the missing cells visually and report them as blanks or unreported values according to the task.
+If the task requests selected physical pages, pass --pages 2-4,7 using one-based inclusive ranges. Read only that scope. The extracted IDs and bounding boxes keep their original PDF page numbers.
 
 ## Establish the source and output
 

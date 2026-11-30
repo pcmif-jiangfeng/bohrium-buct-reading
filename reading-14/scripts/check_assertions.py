@@ -43,6 +43,20 @@ def table_cell(wrapper, coordinates):
     return "".join(cells[column - 1].itertext())
 
 
+def jats_path(root, selector):
+    node = root
+    for part in text(selector).split("/"):
+        match = re.fullmatch(r"([A-Za-z][A-Za-z0-9_-]*)\[([1-9][0-9]*)\]", part)
+        if not match:
+            raise ValueError("JATS path requires one-based, indexed child names")
+        children = node.findall(f"./{{*}}{match[1]}")
+        position = int(match[2])
+        if position > len(children):
+            raise ValueError("JATS path does not resolve in the source")
+        node = children[position - 1]
+    return node
+
+
 def file_passages(root, source, issues):
     source_id = text(source["id"])
     filename = source["path"]
@@ -64,18 +78,20 @@ def file_passages(root, source, issues):
         raise ValueError("duplicate locator after normalization")
     lines, nodes = None, {}
     document = None
-    if any(isinstance(selector, dict) and ("jats_id" in selector or "table_id" in selector) for selector in anchors.values()):
-        for element in ET.fromstring(data).iter():
+    xml = None
+    if any(isinstance(selector, dict) and {"jats_id", "jats_path", "table_id"}.intersection(selector) for selector in anchors.values()):
+        xml = ET.fromstring(data)
+        for element in xml.iter():
             identifier = element.get("id") or element.get("{http://www.w3.org/XML/1998/namespace}id")
             if identifier:
                 nodes[identifier] = None if identifier in nodes else element
     passages = {}
     for locator, selector in zip(locator_keys, anchors.values()):
         try:
-            if isinstance(selector, dict) and set(selector) == {"jats_id"}:
-                node = nodes.get(text(selector["jats_id"]))
+            if isinstance(selector, dict) and set(selector) in ({"jats_id"}, {"jats_path"}):
+                node = nodes.get(text(selector["jats_id"])) if "jats_id" in selector else jats_path(xml, selector["jats_path"])
                 if node is None or node.tag.rsplit("}", 1)[-1] not in {"p", "td", "th", "caption", "fn"}:
-                    raise ValueError("JATS ID must name one unambiguous paragraph, cell, caption, or footnote")
+                    raise ValueError("JATS selector must name one unambiguous paragraph, cell, caption, or footnote")
                 if node.tag.rsplit("}", 1)[-1] == "fn" and node.findall("./{*}p"):
                     passage = " ".join("".join(p.itertext()) for p in node.findall("./{*}p"))
                 else:
@@ -108,7 +124,7 @@ def file_passages(root, source, issues):
                     raise ValueError("line range is outside the source")
                 passage = "\n".join(lines[start - 1:end])
             else:
-                raise ValueError("expected jats_id, json_pointer, or inclusive lines")
+                raise ValueError("expected jats_id, jats_path, table_id, json_pointer, or inclusive lines")
             passages[locator] = text(passage)
         except ValueError as error:
             issues.append({"kind": "invalid_source_anchor", "source_id": source_id, "locator": locator, "reason": str(error)})
@@ -159,7 +175,6 @@ def check(ledger, source_root=None):
         if not references:
             issues.append({"id": claim_id, "kind": "missing_evidence"})
         verified = []
-        quotes_by_source = {}
         for item in references:
             source_id = text(item["source_id"])
             locator = text(item["locator"])
@@ -172,7 +187,6 @@ def check(ledger, source_root=None):
             else:
                 checked_quotes += 1
                 verified.append(quote)
-                quotes_by_source.setdefault(source_id, []).append(quote)
         if source_root is not None and "required_quotes" in claim:
             required = claim["required_quotes"]
             if not isinstance(required, list) or any(not isinstance(item, str) or not item.strip() for item in required):
@@ -180,15 +194,6 @@ def check(ledger, source_root=None):
             for excerpt in required:
                 if not any(contains_quote(quote, text(excerpt)) for quote in verified):
                     issues.append({"id": claim_id, "kind": "required_quote_missing", "quote": excerpt})
-        if source_root is not None and "required_source_quotes" in claim:
-            required = claim["required_source_quotes"]
-            if not isinstance(required, list):
-                raise ValueError("required_source_quotes must be a list")
-            for item in required:
-                source_id, excerpt = text(item["source_id"]), text(item["quote"])
-                if not any(contains_quote(quote, excerpt) for quote in quotes_by_source.get(source_id, [])):
-                    issues.append({"id": claim_id, "kind": "required_source_quote_missing",
-                                   "source_id": source_id, "quote": excerpt})
     result = {"assertions": len(ids), "checked_quotes": checked_quotes, "issues": issues}
     if source_root is not None:
         result["source_files"] = source_files

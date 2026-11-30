@@ -5,6 +5,8 @@ description: Build an evidence-backed literature graph, distinguish shared conce
 
 # Provenance-scoped literature graph
 
+For a name or alias query, use a lookup object with term and an optional source_id. Add an alias to a node only when its evidence uses that wording. An ambiguous lookup returns separate supported candidates for manual review.
+
 ## Inventory the supplied corpus
 
 Read `/input/case.json`, the supplied `task.md`, and the actual inputs. Start with `corpus-manifest.json` when present. Match each paper to its own source identifier, DOI, title, authors, version, source hash and license as supplied. Treat alternate formats of one paper as representations of that source. When the aggregate index omits provenance, look back at the individual material files or publisher XML. Keep the supplied JATS paragraph IDs. Use PDF page numbers only when you have real pages.
@@ -28,8 +30,6 @@ python3 /skills/weekly-skill/scripts/query_graph.py /app/work/graph.json --out /
 ```
 
 Start with the single-edge filters. Run one question scoped to each paper and one substantive comparison using a shared predicate or concept. Use a two-edge path only when a question requires one. Inspect `source_coverage` for each paper: it lists the supported nodes, edges and queries that actually retrieved evidence there. If a manifest paper has no record, add its source first. For empty edge or query coverage, return to its passages and complete the graph or report the specific evidence gap. Preserve negative query results.
-
-For a question that asks what each paper reports about the same relation, set `compare_sources` to the requested paper IDs and use the same single-edge filters for all of them. Use the returned `comparison` rows to answer for each paper. A `no_match` row records a gap under the given query and graph coverage. Use the matching edges to cite the original findings and describe differences in experimental conditions.
 
 Copy enough of a passage to include complete values, signs and units. The checker rejects a quotation of “5 mg” inside “15 mg” or “0.5 mg”. Check the experimental conditions and intended direction separately for both papers.
 

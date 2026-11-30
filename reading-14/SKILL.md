@@ -5,14 +5,14 @@ description: Extract independently verifiable scientific assertions, bind them t
 
 # Atomic paper assertions
 
+For JATS passages without an ID, use a jats_path selector from the root, such as front[1]/article-meta[1]/abstract[1]/p[1]. Read the cited text from the original XML and retain the original path in the assertion evidence.
+
 Read `/input/case.json`, `task.md`, and the actual supplied papers. Determine the required `case_id`, `output_contract`, expected serialization, and requested scope. Save intermediate ledgers under `/app/work` and contract-shaped `result.json` plus required artifacts under `/app/output`.
 
 1. Create a source record per work. Capture actual title, authors, year, version, and DOI or stable supplied identifier. Index evidence against the original JATS paragraph IDs, original UTF-8 text lines, or physical PDF pages and visual blocks. For a PDF, retain a page-indexed text extraction generated directly from the input and verify ambiguous snippets, symbols and table headers on the rendered page. Distinguish the original PDF location from the derived text line used in the automatic check. Different representations of the same work share attribution.
 2. Split each passage into claims that can be judged independently. Record one subject, directed predicate, and object/value, with measurement units, comparator, population/material, method or time as needed. Attach negation and qualification to the particular assertion they govern. Classify measured results, cited studies, author interpretations and your own inferences distinctly. Preserve discrepant findings, source conditions and version differences.
 3. Bind the shortest passage that supports the claim and its conditions. Attach extra locators when the evidence depends on a table header, baseline, or method. Record each item's role and why it is direct, indirect, conflicting or insufficient. Assign a reason for each unresolved claim and leave it out of established results. A quotation can be present while the claim is still unsupported, for example if the text reports a different timepoint or attributes the result to a cited study.
 4. Check and export. Use the ledger checker below for duplicate claims, unique IDs, declared sources and exact quotation alignment. Read each approved claim with its citations again to inspect subject/object direction, qualifiers, units and reference scope. Use the case-requested format. A JSON claim ledger can carry assertion, provenance and publication metadata distinctly. For requested RDF/TriG, use distinct named head, assertion, provenance and publication-info graphs as in the [Nanopublication Guidelines](https://nanopub.net/docs/guidelines/). Attribution of the scientific claim belongs in provenance, and creation metadata about the extracted record belongs in publication info. Keep local IDs local. Include a version or supersession link only when known.
-
-For a qualifier that must come from a particular paper, add `required_source_quotes` with objects containing `source_id` and `quote`. In the source-root check, each excerpt must occur in that paper’s verified evidence for the assertion.
 
 ## Local work ledger and check
 

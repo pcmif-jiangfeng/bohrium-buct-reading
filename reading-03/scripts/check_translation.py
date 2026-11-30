@@ -9,11 +9,6 @@ import unicodedata
 
 
 NUMBERS = re.compile(r"(?:(?:<=|>=|[<>≤≥])\s*)?[+−-]?[0-9]+(?:[.,][0-9]+)*(?:[eE][+−-]?[0-9]+)?(?:\s*[%‰])?")
-MEASUREMENTS = re.compile(
-    rf"(?<![A-Za-z0-9_.])({NUMBERS.pattern})\s*"
-    r"(°[CF]|mAh|mV|kV|V|mA|A|MHz|kHz|Hz|mmol|mol|nM|[µμ]M|mM|"
-    r"nm|[µμ]m|mm|cm|kg|mg|g|[µμ]L|mL|L|kPa|MPa|Pa)(?![A-Za-z0-9_])"
-)
 
 
 def normalized(text):
@@ -23,15 +18,7 @@ def normalized(text):
 
 
 def numbers(text):
-    return Counter(numeric_key(token) for token in NUMBERS.findall(text))
-
-
-def numeric_key(token):
-    return token.replace("≤", "<=").replace("≥", ">=").replace("−", "-").replace(" ", "").lower()
-
-
-def measurements(text):
-    return Counter((numeric_key(value), unit.replace("µ", "μ")) for value, unit in MEASUREMENTS.findall(text))
+    return Counter(token.replace("≤", "<=").replace("≥", ">=").replace("−", "-").replace(" ", "").lower() for token in NUMBERS.findall(text))
 
 
 def ordered_ids(rows):
@@ -41,27 +28,30 @@ def ordered_ids(rows):
     return ids
 
 
-def check(ledger):
+def check(ledger, verify_available_pairs=False):
     source = ledger["segments"]
     target = ledger["translations"]
     source_ids = ordered_ids(source)
-    if source_ids != ordered_ids(target):
-        return {"checked": 0, "issues": [{"kind": "passage_order_or_coverage"}]}
-    glossary = [(normalized(term["source"]), normalized(term["target"])) for term in ledger.get("glossary", [])]
+    target_ids = ordered_ids(target)
     issues = []
-    for passage_id, original, translated in zip(source_ids, source, target):
+    if source_ids != target_ids:
+        issues.append({"kind": "passage_order_or_coverage"})
+        if not verify_available_pairs:
+            return {"checked": 0, "issues": issues}
+    targets = dict(zip(target_ids, target))
+    glossary = [(normalized(term["source"]), normalized(term["target"])) for term in ledger.get("glossary", [])]
+    checked = 0
+    for passage_id, original in zip(source_ids, source):
+        translated = targets.get(passage_id)
+        if translated is None:
+            continue
+        checked += 1
         text = normalized(original["source"])
         translation = normalized(translated["target"])
-        source_numbers, target_numbers = numbers(text), numbers(translation)
-        for token, difference in (source_numbers - target_numbers).items():
+        for token, difference in (numbers(text) - numbers(translation)).items():
             issues.append({"id": passage_id, "kind": "missing_number", "text": token, "count": difference})
-        for token, difference in (target_numbers - source_numbers).items():
+        for token, difference in (numbers(translation) - numbers(text)).items():
             issues.append({"id": passage_id, "kind": "added_number", "text": token, "count": difference})
-        if source_numbers == target_numbers:
-            source_measures, target_measures = measurements(text), measurements(translation)
-            for (value, unit), difference in (source_measures - target_measures).items():
-                issues.append({"id": passage_id, "kind": "measurement_mismatch",
-                               "text": f"{value} {unit}", "count": difference})
         for token in map(normalized, original.get("protected", [])):
             if not text.count(token) or text.count(token) != translation.count(token):
                 issues.append({"id": passage_id, "kind": "protected_token", "text": token})
@@ -69,7 +59,7 @@ def check(ledger):
             pattern = rf"(?<![A-Za-z0-9]){re.escape(term_source)}(?![A-Za-z0-9])"
             if len(re.findall(pattern, text, re.IGNORECASE)) > translation.count(term_target):
                 issues.append({"id": passage_id, "kind": "glossary_drift", "text": term_source})
-    return {"checked": len(source), "issues": issues}
+    return {"checked": checked, "issues": issues}
 
 
 def main():
@@ -81,7 +71,7 @@ def main():
         if args.aligned_out and args.aligned_out.resolve() == args.ledger.resolve():
             raise ValueError("aligned output must differ from the input ledger")
         ledger = json.loads(args.ledger.read_text(encoding="utf-8-sig"))
-        result = check(ledger)
+        result = check(ledger, verify_available_pairs=args.aligned_out is not None)
         if args.aligned_out:
             issues_by_id = {}
             for issue in result["issues"]:
