@@ -102,8 +102,11 @@ def rounded_box(box):
 def ruled_tables(page):
     for table in sorted(page.find_tables(), key=lambda item: (item.bbox[1], item.bbox[0])):
         values = table.extract(x_tolerance=1.7)
-        # Two populated rows distinguish a data grid from most frames and artwork.
-        if sum(sum(bool(text and text.strip()) for text in row) >= 2 for row in values) < 2:
+        filled = [sum(bool(text and text.strip()) for text in row) for row in values]
+        # A header and two labeled rows can describe a grid with missing measurements.
+        row_labels = sum(bool(row and row[0] and row[0].strip()) for row in values[1:])
+        sparse = len(filled) >= 3 and filled[0] >= 2 and row_labels >= 2
+        if sum(count >= 2 for count in filled) < 2 and not sparse:
             continue
         rows = [[None if box is None else {"text": text or "", "bbox": rounded_box(box)}
                  for box, text in zip(row.cells, texts)] for row, texts in zip(table.rows, values)]
@@ -188,18 +191,14 @@ def mark_recurring_margins(pages):
                 line["margin_candidate"] = side
 
 
-def recover_page_text(path, requested=None):
+def recover_page_text(path):
     from pypdf import PdfReader
     from pypdf.errors import PdfReadError
 
     try:
         reader = PdfReader(path)
         pages = []
-        selected = sorted(set(requested)) if requested else range(1, len(reader.pages) + 1)
-        if requested and max(selected) > len(reader.pages):
-            raise ValueError("requested page is outside the PDF")
-        for number in selected:
-            page = reader.pages[number - 1]
+        for number, page in enumerate(reader.pages, start=1):
             raw = page.extract_text() or ""
             pages.append({"physical_page": number, "page_text": raw,
                           "warnings": ["Verify reading order and tables on the rendered page."
@@ -207,8 +206,7 @@ def recover_page_text(path, requested=None):
     except PdfReadError as error:
         raise ValueError(str(error)) from error
     status = "needs_review" if any(p["page_text"].strip() for p in pages) else "no_selectable_text"
-    return {"source": path.name, "source_page_count": len(reader.pages), "method": "pypdf_page_text",
-            "status": status, "pages": pages}
+    return {"source": path.name, "method": "pypdf_page_text", "status": status, "pages": pages}
 
 
 def main():
@@ -217,24 +215,15 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--layout", choices=("auto", "single", "two"), default="auto")
     parser.add_argument("--split", type=float, default=0.5)
-    parser.add_argument("--physical-page", type=int, action="append", help="select a physical page; repeat to select more")
-    parser.add_argument("--single-column-page", type=int, action="append", help="override one physical page; repeat as needed")
     args = parser.parse_args()
     if not 0.2 < args.split < 0.8 or args.pdf.resolve() == args.out.resolve():
         parser.error("split must be between 0.2 and 0.8 and output must differ from source")
-    single_pages = set(args.single_column_page or [])
-    if min([1, *(args.physical_page or []), *single_pages]) < 1:
-        parser.error("physical pages are one-based")
 
     try:
         import pdfplumber
     except ImportError:
         try:
-            result = recover_page_text(args.pdf, args.physical_page)
-            if not single_pages.issubset(page["physical_page"] for page in result["pages"]):
-                raise ValueError("single-column override is outside the selected pages")
-            if single_pages:
-                result["warnings"] = ["Page layout overrides were unavailable in text-only recovery."]
+            result = recover_page_text(args.pdf)
         except (ImportError, ValueError, OSError) as error:
             print(f"extract_layout: page-text recovery unavailable: {error}", file=sys.stderr)
             return 2
@@ -247,17 +236,9 @@ def main():
     try:
         with pdfplumber.open(args.pdf) as pdf:
             pages = []
-            page_count = len(pdf.pages)
-            selected = sorted(set(args.physical_page)) if args.physical_page else range(1, page_count + 1)
-            if args.physical_page and max(selected) > page_count:
-                raise ValueError("requested page is outside the PDF")
-            if single_pages and not single_pages.issubset(selected):
-                raise ValueError("single-column override is outside the selected pages")
-            for number in selected:
-                page = pdf.pages[number - 1]
+            for page in pdf.pages:
                 try:
-                    layout = "single" if number in single_pages else args.layout
-                    pages.append(extract_page(page, layout, args.split))
+                    pages.append(extract_page(page, args.layout, args.split))
                 except page_errors as error:
                     pages.append({"physical_page": page.page_number, "lines": [], "tables": [],
                                   "extraction_failed": True, "warnings": [str(error)]})
@@ -271,8 +252,7 @@ def main():
         status = "extraction_failed" if any(page.get("extraction_failed") for page in pages) else "no_selectable_text"
     elif any(page["warnings"] for page in pages):
         status = "needs_review"
-    result = {"source": args.pdf.name, "source_page_count": page_count,
-              "coordinate_system": "pdfplumber page with y increasing down", "status": status, "pages": pages}
+    result = {"source": args.pdf.name, "coordinate_system": "pdfplumber page with y increasing down", "status": status, "pages": pages}
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"status": status, "pages": len(pages), "lines": sum(len(page["lines"]) for page in pages)}))

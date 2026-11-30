@@ -5,9 +5,7 @@ description: Produce section-aligned notes or a structured paper card from suppl
 
 # Evidence-linked paper notes
 
-## Turn verified claims into complete notes
-
-Start with the requested section sequence and include the research question, data, method, findings, conclusions and limitations whenever the case asks for them. Use --review-out for a claim-level audit with source locators and preserved valid quotations. Reuse checked entries to complete the notes while repairing unresolved ones. Inspect each key quote for claim meaning, conditions and units, then reopen the actual final artifact.
+Quote complete words and scientific values from the anchored passage. Do not trim the start or end of a word to create a supporting phrase.
 
 ## Read the case contract
 
@@ -51,7 +49,3 @@ For JATS XML, inspect indexed footnotes when a table value, cohort, or method de
 Preserve comparison operators with numerical claims. For example, a quote reporting p < 0.05 cannot support a note reporting p > 0.05. Equivalent symbolic spellings such as ≤ and <= are accepted. Confirm qualitative phrasing and units against the full passage.
 
 In the JATS index, use the row-level anchor for a result reported in a table. Each row anchor includes the original table locator and its one-based row position. Cite the header row or footnote separately when they determine the unit or scope.
-
-If a question names a physical PDF page, record physical_page with the citation. This checks the page even when identical wording appears on several pages. The review export includes the resolved page when available.
-
-For repeated wording in different parts of a paper, copy the expected section path from the index into the citation. The verifier checks that path and includes the resolved headings in the source audit.

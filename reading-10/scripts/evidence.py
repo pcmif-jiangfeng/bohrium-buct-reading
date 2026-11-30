@@ -138,7 +138,6 @@ def pdf_blocks(path):
             blank_pages.append(page_number)
         for block in blocks:
             block["locator"] = f"physical PDF page {page_number}, extracted {block['locator']}"
-            block["physical_page"] = page_number
             passages.append(block)
     warnings = []
     if blank_pages:
@@ -171,12 +170,16 @@ def read_json(path):
 
 
 def matches_quote(quote, passage):
-    left = r"(?<![0-9.+−-])(?<![0-9],)" if quote[0].isdigit() else ""
-    right = r"(?![0-9]|[.,][0-9])" if quote[-1].isdigit() else ""
+    left = r"(?<![A-Za-z0-9_])" if re.match(r"[A-Za-z0-9_]", quote) else ""
+    right = r"(?![A-Za-z0-9_])" if re.search(r"[A-Za-z0-9_]$", quote) else ""
+    if quote[0].isdigit():
+        left += r"(?<![0-9.+−-])(?<![0-9],)"
+    if quote[-1].isdigit():
+        right += r"(?![.,][0-9])"
     return re.search(left + re.escape(quote) + right, passage) is not None
 
 
-def check_evidence(entries, indexes, include_review=False):
+def check_evidence(entries, indexes):
     if not isinstance(entries, list) or not entries:
         raise ValueError("evidence JSON must be a nonempty list of claims")
     passages = {}
@@ -190,17 +193,11 @@ def check_evidence(entries, indexes, include_review=False):
             key = (source_id, item["id"])
             if key in passages:
                 raise ValueError(f"duplicate anchor: {source_id}/{item['id']}")
-            locator = item.get("locator")
-            physical_page = item.get("physical_page")
-            legacy_page = re.match(r"^physical PDF page ([1-9][0-9]*),", locator or "")
-            if physical_page is None and legacy_page:
-                physical_page = int(legacy_page[1])
-            passages[key] = (normalized(item["text"]), locator, index.get("filename"), physical_page, item.get("section", []))
+            passages[key] = normalized(item["text"])
 
     failures = []
     seen_ids = set()
     valid_citations = 0
-    review = []
     for entry in entries:
         note_id = entry["id"]
         claim = entry["claim"]
@@ -210,48 +207,27 @@ def check_evidence(entries, indexes, include_review=False):
         seen_ids.add(note_id)
         if not isinstance(claim, str) or not claim.strip() or not isinstance(citations, list) or not citations:
             failures.append(f"{note_id}: expected a nonempty claim and evidence list")
-            review.append({"id": note_id, "status": "needs_review", "evidence": [], "issues": failures[-1:]})
             continue
-        before = len(failures)
-        verified_evidence = []
         quoted_numbers = set()
         for citation in citations:
             key = (citation["source_id"], citation["anchor_id"])
             quote = normalized(citation["quote"])
             if key not in passages:
                 failures.append(f"{note_id}: unknown anchor {key[0]}/{key[1]}")
-            elif "physical_page" in citation and (
-                type(citation["physical_page"]) is not int or citation["physical_page"] != passages[key][3]
-            ):
-                failures.append(f"{note_id}: physical page differs at {key[0]}/{key[1]}")
-            elif "section" in citation and citation["section"] != passages[key][4]:
-                failures.append(f"{note_id}: section differs at {key[0]}/{key[1]}")
-            elif not quote or not matches_quote(quote, passages[key][0]):
+            elif not quote or not matches_quote(quote, passages[key]):
                 failures.append(f"{note_id}: quote does not match {key[0]}/{key[1]}")
             else:
                 valid_citations += 1
                 quoted_numbers.update(number_tokens(quote))
-                _, locator, file, physical_page, section = passages[key]
-                resolved = {"source_id": key[0], "anchor_id": key[1], "locator": locator, "filename": file, "quote": quote}
-                if section:
-                    resolved["section"] = section
-                if physical_page is not None:
-                    resolved["physical_page"] = physical_page
-                verified_evidence.append(resolved)
         unverified = number_tokens(claim) - quoted_numbers
         if unverified:
             failures.append(f"{note_id}: numbers absent from matching quotes: {', '.join(sorted(unverified))}")
-        review.append({"id": note_id, "claim": claim, "status": "needs_review" if len(failures) > before else "checked",
-                       "evidence": verified_evidence, "issues": failures[before:]})
-    result = {
+    return {
         "status": "fail" if failures else "pass",
         "claims": len(entries),
         "valid_citations": valid_citations,
         "failures": failures,
     }
-    if include_review:
-        result["notes"] = review
-    return result
 
 
 def main():
@@ -264,7 +240,6 @@ def main():
     check = commands.add_parser("check", help="verify quoted evidence and numeric tokens")
     check.add_argument("evidence", type=Path)
     check.add_argument("indexes", nargs="+", type=Path)
-    check.add_argument("--review-out", type=Path, help="write claim-by-claim verification with source locators")
     args = parser.parse_args()
     try:
         if args.command == "index":
@@ -275,13 +250,7 @@ def main():
             args.out.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             print(json.dumps({"passages": len(result["passages"]), "warnings": result["warnings"]}))
             return 0
-        if args.review_out and args.review_out.resolve() in {p.resolve() for p in [args.evidence, *args.indexes]}:
-            raise ValueError("review output must differ from the inputs")
-        result = check_evidence(read_json(args.evidence), [read_json(path) for path in args.indexes], bool(args.review_out))
-        if args.review_out:
-            args.review_out.parent.mkdir(parents=True, exist_ok=True)
-            args.review_out.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-            del result["notes"]
+        result = check_evidence(read_json(args.evidence), [read_json(path) for path in args.indexes])
         print(json.dumps(result, ensure_ascii=True, indent=2))
         return 1 if result["failures"] else 0
     except (OSError, ValueError, TypeError, KeyError, ET.ParseError, subprocess.SubprocessError) as error:

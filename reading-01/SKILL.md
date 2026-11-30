@@ -5,9 +5,7 @@ description: Parse scientific PDFs into source-anchored text and ruled table cel
 
 # Auditable scientific PDF parsing
 
-## Deliver the requested pages and structure
-
-Start with the actual PDF and output scope. If a specific set of physical pages is requested, repeat `--physical-page` for those pages. Keep their original one-based page IDs. Margin recurrence is inferred from the pages examined in the same run. Confirm representative reading order, captions and table cell coordinates on the rendered page, then hand off the extracted text, tables and unresolved portions under the case contract.
+Keep explicit blank cells in ruled tables with a header and labeled data rows. Verify the missing cells visually and report them as blanks or unreported values according to the task.
 
 ## Establish the source and output
 
@@ -42,7 +40,3 @@ When pdfplumber is missing, the same command can use pypdf (tested with 6.x) to 
 When a single damaged page fails extraction, the report keeps the other pages and names the affected physical page. Use the failure record to select the page for rendering or OCR. Save verified text, tables and page evidence already available.
 
 The selectable text extractor collapses coincident duplicates that have the same font and size. This helps with overprinted text layers. Verify suspicious symbols and repeated text against the page image.
-
-When visual review shows one page uses a single column in an otherwise two-column document, repeat --single-column-page for the selected physical pages. Use this override after checking a render. The built-in text-only recovery has no column controls.
-
-Use source_page_count to distinguish the length of the original PDF from the set of pages examined. Retain physical page IDs in the final result for pages selected or recovered separately.

@@ -115,11 +115,8 @@ def file_passages(root, source, issues):
     return passages, {"source_id": source_id, "path": relative.as_posix(), "sha256": digest}
 
 
-def check(ledger, source_root=None, include_evidence=False):
-    if include_evidence and source_root is None:
-        raise ValueError("--include-evidence requires --source-root")
+def check(ledger, source_root=None):
     sources = {}
-    source_locations = {}
     issues, source_files = [], []
     if source_root is not None:
         source_root = source_root.resolve(strict=True)
@@ -136,8 +133,6 @@ def check(ledger, source_root=None, include_evidence=False):
         try:
             sources[source_id], record = file_passages(source_root, source, issues)
             source_files.append(record)
-            if include_evidence:
-                source_locations[source_id] = (record["path"], {text(k): v for k, v in source["passages"].items()})
         except (OSError, ValueError, RuntimeError, KeyError, ET.ParseError) as error:
             sources[source_id] = {}
             reason = error.strerror if isinstance(error, OSError) else str(error)
@@ -148,7 +143,6 @@ def check(ledger, source_root=None, include_evidence=False):
     ids = set()
     signatures = set()
     checked_quotes = 0
-    verified_evidence = []
     for claim in ledger["assertions"]:
         claim_id = text(claim["id"])
         if claim_id in ids:
@@ -165,7 +159,7 @@ def check(ledger, source_root=None, include_evidence=False):
         if not references:
             issues.append({"id": claim_id, "kind": "missing_evidence"})
         verified = []
-        verified_by_source = {}
+        quotes_by_source = {}
         for item in references:
             source_id = text(item["source_id"])
             locator = text(item["locator"])
@@ -178,11 +172,7 @@ def check(ledger, source_root=None, include_evidence=False):
             else:
                 checked_quotes += 1
                 verified.append(quote)
-                verified_by_source.setdefault(source_id, []).append(quote)
-                if include_evidence:
-                    path, selectors = source_locations[source_id]
-                    verified_evidence.append({"id": claim_id, "source_id": source_id, "locator": locator,
-                                              "path": path, "selector": selectors[locator], "quote": quote})
+                quotes_by_source.setdefault(source_id, []).append(quote)
         if source_root is not None and "required_quotes" in claim:
             required = claim["required_quotes"]
             if not isinstance(required, list) or any(not isinstance(item, str) or not item.strip() for item in required):
@@ -196,14 +186,12 @@ def check(ledger, source_root=None, include_evidence=False):
                 raise ValueError("required_source_quotes must be a list")
             for item in required:
                 source_id, excerpt = text(item["source_id"]), text(item["quote"])
-                if not any(contains_quote(quote, excerpt) for quote in verified_by_source.get(source_id, [])):
+                if not any(contains_quote(quote, excerpt) for quote in quotes_by_source.get(source_id, [])):
                     issues.append({"id": claim_id, "kind": "required_source_quote_missing",
                                    "source_id": source_id, "quote": excerpt})
     result = {"assertions": len(ids), "checked_quotes": checked_quotes, "issues": issues}
     if source_root is not None:
         result["source_files"] = source_files
-    if include_evidence:
-        result["verified_evidence"] = verified_evidence
     return result
 
 
@@ -211,10 +199,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ledger", type=Path)
     parser.add_argument("--source-root", type=Path, help="verify selectors against files under this directory")
-    parser.add_argument("--include-evidence", action="store_true", help="include verified quotations in the audit")
     args = parser.parse_args()
     try:
-        result = check(json.loads(args.ledger.read_text(encoding="utf-8-sig")), args.source_root, args.include_evidence)
+        result = check(json.loads(args.ledger.read_text(encoding="utf-8-sig")), args.source_root)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         parser.error(str(error))
     print(json.dumps(result, ensure_ascii=True, indent=2))
