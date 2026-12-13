@@ -1,0 +1,91 @@
+"""Export a reviewed matplotlib make_figure script and inspect the saved artifact."""
+from pathlib import Path
+import sys,json,runpy,re,subprocess,io
+import matplotlib as mpl
+mpl.use('Agg')
+from PIL import Image
+
+config,script,out=map(Path,sys.argv[1:])
+c=json.loads(config.read_text(encoding='utf-8-sig'))
+out.mkdir(parents=True,exist_ok=True)
+dst=out/c['file_name']
+if dst.parent.resolve()!=out.resolve() or dst.suffix.lower() not in ('.tiff','.tif','.pdf','.eps'):
+    raise ValueError('expected a local TIFF, PDF or EPS name')
+fmt=c.get('format',dst.suffix[1:]).lower()
+if fmt=='tif': fmt='tiff'
+if fmt not in ('tiff','pdf','eps'): raise ValueError(fmt)
+dpi=int(c.get('dpi',300))
+mpl.rcParams.update({'pdf.fonttype':42,'ps.fonttype':42,'savefig.bbox':None})
+sys.path.insert(0,str(script.resolve().parent))
+fig=runpy.run_path(str(script))['make_figure']()
+w,h=fig.get_size_inches()*25.4
+width,height=c.get('width_mm',w),c.get('height_mm',h)
+if fmt=='tiff':
+    width,height=[(round(v*dpi/25.4)+0.0001)*25.4/dpi for v in (width,height)]
+fig.set_size_inches(width/25.4,height/25.4)
+from matplotlib.text import Text
+from matplotlib.lines import Line2D
+for t in fig.findobj(Text):
+    if 'font_family' in c: t.set_fontfamily(c['font_family'])
+    if 'min_font_pt' in c: t.set_fontsize(max(c['min_font_pt'],t.get_fontsize()))
+for line in fig.findobj(Line2D):
+    if line.get_linewidth()>0 and 'min_linewidth_pt' in c:
+        line.set_linewidth(max(line.get_linewidth(),c['min_linewidth_pt']))
+if fmt=='eps' and any(isinstance(a,(int,float)) and 0<a<1 for a in
+                     (obj.get_alpha() for obj in fig.findobj())):
+    print('Review translucent layers before EPS delivery',file=sys.stderr)
+observed={'file_name':dst.name}
+def normalize(v):
+    return {'lzw':'tiff_lzw','none':'raw','uncompressed':'raw','deflate':'tiff_adobe_deflate','zip':'tiff_adobe_deflate','tif':'tiff','grayscale':'l'}.get(str(v).lower(),str(v).lower())
+with mpl.rc_context({'pdf.fonttype':42,'ps.fonttype':42,'savefig.bbox':None}):
+    if fmt=='tiff':
+        buf=io.BytesIO()
+        fig.savefig(buf,format='png',dpi=dpi,transparent=c.get('transparent',False))
+        mode=c.get('color_mode','RGBA' if c.get('transparent') else 'RGB').upper()
+        raster=Image.open(buf).convert('RGBA')
+        if mode!='RGBA':
+            raster=Image.alpha_composite(Image.new('RGBA',raster.size,'white'),raster)
+        im=raster.convert('L' if mode=='GRAYSCALE' else mode)
+        im.save(dst,format='TIFF',dpi=(dpi,dpi),compression=normalize(c.get('compression','raw')))
+        with Image.open(dst) as im:
+            im.load()
+            x,y=im.info['dpi']
+            observed.update(format=im.format,dpi=[float(x),float(y)],color_mode=im.mode,
+                compression=im.info.get('compression'),width_mm=25.4*im.width/x,height_mm=25.4*im.height/y,
+                pixels=im.size,transparent='A' in im.getbands() and im.getchannel('A').getextrema()[0]<255)
+    else:
+        fig.savefig(dst,format=fmt,dpi=dpi,transparent=c.get('transparent',False))
+        raw=dst.read_bytes()
+        if raw.startswith(b'%PDF'):
+            observed['format']='PDF'
+            try:
+                import fitz
+                with fitz.open(dst) as doc:
+                    page=doc[0]
+                    page.get_pixmap().save(str(out/'preview.png'))
+                    fonts=page.get_fonts()
+                    lines=[p['width'] for p in page.get_drawings() if p.get('width')]
+                    observed.update(width_mm=page.rect.width*25.4/72,height_mm=page.rect.height*25.4/72,
+                        fonts=[f[3] for f in fonts],fonts_embedded=bool(fonts) and all(bool(doc.extract_font(f[0])[3]) for f in fonts),
+                        min_linewidth_pt=min(lines,default=None),images=len(page.get_images()),paths=len(page.get_drawings()))
+            except ImportError:
+                info=subprocess.check_output(['pdfinfo',str(dst)]).decode(errors='replace')
+                a,b=re.search(r'Page size:\s+([\d.]+) x ([\d.]+)',info).groups()
+                observed.update(width_mm=float(a)*25.4/72,height_mm=float(b)*25.4/72)
+                subprocess.run(['pdftoppm','-singlefile','-png','-scale-to','1000',str(dst),str(out/'preview')],check=True)
+        elif raw.startswith(b'%!PS') and b'EPSF' in raw[:80]:
+            a,b,d,e=map(float,re.search(rb'^%%HiResBoundingBox: (.*)$',raw,re.M)[1].split())
+            observed.update(format='EPS',width_mm=(d-a)*25.4/72,height_mm=(e-b)*25.4/72)
+observed['max_bytes']=dst.stat().st_size
+def check(k,v,m):
+    if m is None: return False
+    if k=='dpi': return all(abs(a-v)<0.01 for a in m)
+    if k in ('width_mm','height_mm'): return abs(m-v)<=(12.71/dpi if fmt=='tiff' else 0.01)
+    if k=='max_bytes': return m<=v
+    if k.startswith('min_'): return m>=v
+    if k in ('format','compression','color_mode'): return normalize(m)==normalize(v)
+    return m==v
+checks={k:{'required':v,'measured':observed.get(k),'pass':check(k,v,observed.get(k))} for k,v in c.items()}
+report=dict(checks=checks,observations=observed,all_pass=all(x['pass'] for x in checks.values()))
+(out/'preflight.json').write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding='utf8')
+
