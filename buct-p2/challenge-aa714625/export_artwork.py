@@ -9,15 +9,18 @@ config,script,out=map(Path,sys.argv[1:])
 c=json.loads(config.read_text(encoding='utf-8-sig'))
 out.mkdir(parents=True,exist_ok=True)
 dst=out/c['file_name']
-if dst.parent.resolve()!=out.resolve() or dst.suffix.lower() not in ('.tiff','.tif','.pdf','.eps'):
+if dst.name!=c['file_name'] or dst.is_symlink() or dst.suffix.lower() not in ('.tiff','.tif','.pdf','.eps'):
     raise ValueError('expected a local TIFF, PDF or EPS name')
 fmt=c.get('format',dst.suffix[1:]).lower()
 if fmt=='tif': fmt='tiff'
-if fmt not in ('tiff','pdf','eps'): raise ValueError(fmt)
+if fmt != {'.tif':'tiff','.tiff':'tiff','.pdf':'pdf','.eps':'eps'}[dst.suffix.lower()]:
+    raise ValueError('extension and requested format disagree')
 dpi=int(c.get('dpi',300))
 mpl.rcParams.update({'pdf.fonttype':42,'ps.fonttype':42,'savefig.bbox':None})
 sys.path.insert(0,str(script.resolve().parent))
 fig=runpy.run_path(str(script))['make_figure']()
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+canvas=FigureCanvasAgg(fig)
 w,h=fig.get_size_inches()*25.4
 width,height=c.get('width_mm',w),c.get('height_mm',h)
 if fmt=='tiff':
@@ -25,15 +28,33 @@ if fmt=='tiff':
 fig.set_size_inches(width/25.4,height/25.4)
 from matplotlib.text import Text
 from matplotlib.lines import Line2D
+from matplotlib.patches import Patch
+from matplotlib.collections import Collection
+canvas.draw()
 for t in fig.findobj(Text):
     if 'font_family' in c: t.set_fontfamily(c['font_family'])
     if 'min_font_pt' in c: t.set_fontsize(max(c['min_font_pt'],t.get_fontsize()))
-for line in fig.findobj(Line2D):
-    if line.get_linewidth()>0 and 'min_linewidth_pt' in c:
-        line.set_linewidth(max(line.get_linewidth(),c['min_linewidth_pt']))
+if 'min_linewidth_pt' in c:
+    floor=c['min_linewidth_pt']
+    for line in fig.findobj(lambda a:isinstance(a,(Line2D,Patch))):
+        if 0<line.get_linewidth()<floor:
+            line.set_linewidth(floor)
+        if isinstance(line,Line2D) and 0<line.get_markeredgewidth()<floor:
+            line.set_markeredgewidth(floor)
+    for collection in fig.findobj(Collection):
+        if len(collection.get_edgecolors()):
+            collection.set_linewidths([max(w,floor) if w else w for w in collection.get_linewidths()])
 if fmt=='eps' and any(isinstance(a,(int,float)) and 0<a<1 for a in
                      (obj.get_alpha() for obj in fig.findobj())):
     print('Review translucent layers before EPS delivery',file=sys.stderr)
+canvas.draw()
+renderer=canvas.get_renderer()
+overflow=[]
+for t in fig.findobj(Text):
+    if not t.get_visible() or not t.get_text().strip(): continue
+    box=t.get_window_extent(renderer)
+    if box.width and box.height and (box.x0<0 or box.y0<0 or box.x1>fig.bbox.width or box.y1>fig.bbox.height):
+        overflow.append(t.get_text())
 observed={'file_name':dst.name}
 def normalize(v):
     return {'lzw':'tiff_lzw','none':'raw','uncompressed':'raw','deflate':'tiff_adobe_deflate','zip':'tiff_adobe_deflate','tif':'tiff','grayscale':'l'}.get(str(v).lower(),str(v).lower())
@@ -59,12 +80,21 @@ with mpl.rc_context({'pdf.fonttype':42,'ps.fonttype':42,'savefig.bbox':None}):
         if raw.startswith(b'%PDF'):
             observed['format']='PDF'
             try:
-                import fitz
+                try:
+                    import pymupdf as fitz
+                except ImportError:
+                    import fitz
                 with fitz.open(dst) as doc:
                     page=doc[0]
                     page.get_pixmap().save(str(out/'preview.png'))
                     fonts=page.get_fonts()
-                    lines=[p['width'] for p in page.get_drawings() if p.get('width')]
+                    drawings=page.get_drawings()
+                    lines=[p['width'] for p in drawings if p.get('width')]
+                    spans=[s for block in page.get_text('dict')['blocks'] for line in block.get('lines',[]) for s in line['spans'] if s['text'].strip()]
+                    observed['rendered']=True
+                    observed['font_family']=sorted({s['font'].split('+')[-1] for s in spans})
+                    observed.update(min_font_pt=min((s['size'] for s in spans),default=None),
+                        vector_paths=len(drawings),has_vector=bool(drawings))
                     observed.update(width_mm=page.rect.width*25.4/72,height_mm=page.rect.height*25.4/72,
                         fonts=[f[3] for f in fonts],fonts_embedded=bool(fonts) and all(bool(doc.extract_font(f[0])[3]) for f in fonts),
                         min_linewidth_pt=min(lines,default=None),images=len(page.get_images()),paths=len(page.get_drawings()))
@@ -73,19 +103,34 @@ with mpl.rc_context({'pdf.fonttype':42,'ps.fonttype':42,'savefig.bbox':None}):
                 a,b=re.search(r'Page size:\s+([\d.]+) x ([\d.]+)',info).groups()
                 observed.update(width_mm=float(a)*25.4/72,height_mm=float(b)*25.4/72)
                 subprocess.run(['pdftoppm','-singlefile','-png','-scale-to','1000',str(dst),str(out/'preview')],check=True)
+                with Image.open(out/'preview.png') as preview:
+                    preview.load()
+                    observed['rendered']=True
         elif raw.startswith(b'%!PS') and b'EPSF' in raw[:80]:
             a,b,d,e=map(float,re.search(rb'^%%HiResBoundingBox: (.*)$',raw,re.M)[1].split())
             observed.update(format='EPS',width_mm=(d-a)*25.4/72,height_mm=(e-b)*25.4/72)
+            import shutil
+            gs=shutil.which('gs') or shutil.which('gswin64c')
+            if gs:
+                subprocess.run([gs,'-dSAFER','-dBATCH','-dNOPAUSE','-dEPSCrop','-sDEVICE=png16m',
+                    '-r150','-sOutputFile='+str(out/'preview.png'),str(dst)],check=True)
+                with Image.open(out/'preview.png') as preview:
+                    preview.load()
+                    observed['rendered']=True
 observed['max_bytes']=dst.stat().st_size
 def check(k,v,m):
     if m is None: return False
     if k=='dpi': return all(abs(a-v)<0.01 for a in m)
     if k in ('width_mm','height_mm'): return abs(m-v)<=(12.71/dpi if fmt=='tiff' else 0.01)
     if k=='max_bytes': return m<=v
+    if k=='font_family':
+        def name(s): return re.sub(r'[\s_-]+','',s).lower()
+        return bool(m) and all(name(f) in {name(v)+style for style in ('','regular','bold','italic','oblique','bolditalic','boldoblique')} for f in m)
     if k.startswith('min_'): return m>=v
     if k in ('format','compression','color_mode'): return normalize(m)==normalize(v)
     return m==v
 checks={k:{'required':v,'measured':observed.get(k),'pass':check(k,v,observed.get(k))} for k,v in c.items()}
-report=dict(checks=checks,observations=observed,all_pass=all(x['pass'] for x in checks.values()))
+report=dict(checks=checks,observations=observed,source_text_outside_canvas=overflow,
+            all_pass=all(x['pass'] for x in checks.values()))
 (out/'preflight.json').write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding='utf8')
 
